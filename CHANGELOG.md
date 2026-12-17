@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.3.3 (fork Carlos-uy)
+
+* UI on narrow screens (phones): tables keep a readable minimum width and their box scrolls sideways, instead of squeezing every column until the text broke letter by letter; two-column areas stack, the cards go two per row, and the empty-table messages stay visible.
+* UI: singular wording in the decisions summary ("1 range", "1 ban", "1 single address").
+
 ## v1.3.2 (fork Carlos-uy)
 
 * UI: "Active decisions" panel with the bans broken down by origin (CAPI, cscli, lists…) and by scenario, and how many are single addresses, ranges or IPv6.

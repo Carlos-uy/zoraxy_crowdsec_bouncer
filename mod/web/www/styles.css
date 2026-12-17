@@ -36,13 +36,14 @@ code { overflow-wrap: anywhere; }
 .table-wrap, .scroll-box { border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; }
 .scroll-box { max-height: 26em; overflow-y: auto; }
 .tbl { width: 100%; border-collapse: collapse; font-size: .92em; }
-.tbl th, .tbl td { padding: .55em .9em; text-align: left; vertical-align: top; overflow-wrap: anywhere; word-break: break-word; border-bottom: 1px solid var(--line); }
+.tbl th, .tbl td { padding: .55em .9em; text-align: left; vertical-align: top; overflow-wrap: break-word; border-bottom: 1px solid var(--line); }
 .tbl tbody tr:last-child td { border-bottom: none; }
 .tbl thead th { position: sticky; top: 0; z-index: 1; background: #26282c; color: #eee; font-size: .8em; text-transform: uppercase; letter-spacing: .05em; }
 .tbl tbody tr:hover { background: var(--soft); }
 .tbl .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tbl .act { width: 1%; white-space: nowrap; text-align: right; }
-.tbl .empty { text-align: center; opacity: .65; padding: 1.2em; }
+.tbl .empty { text-align: left; opacity: .65; padding: 1.2em; white-space: normal; min-width: 0; }
+.tbl td.empty { position: sticky; left: 0; }
 
 #app .ui.input input, #app .ui.form input, #app .ui.form select, #app .ui.form textarea { border-radius: 8px; }
 .result-box { margin-top: .8em; min-height: 1.4em; overflow-wrap: anywhere; }
@@ -59,3 +60,21 @@ details summary { cursor: pointer; margin: .4em 0; opacity: .85; }
 .bar-n { font-variant-numeric: tabular-nums; opacity: .8; }
 .bar-track { height: 7px; border-radius: 99px; background: var(--line); overflow: hidden; margin-top: .2em; }
 .bar-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #3b82f6, #22c55e); }
+
+/* Narrow screens: a table keeps a readable minimum width and its box scrolls sideways, instead of
+   squeezing every column until the text breaks letter by letter. */
+.tbl.narrow { min-width: 16em; }
+.tbl.mid { min-width: 30em; }
+.tbl.wide { min-width: 48em; }
+.tbl .nw { white-space: nowrap; }
+.table-wrap, .scroll-box { -webkit-overflow-scrolling: touch; }
+.table-wrap, .scroll-box { background-image: linear-gradient(to right, var(--soft), transparent 1.2em), linear-gradient(to left, var(--soft), transparent 1.2em); background-repeat: no-repeat; background-position: left, right; }
+@media (max-width: 600px) {
+  #app { padding-left: .6em; padding-right: .6em; }
+  .panel { padding: .9em .8em; }
+  .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7em; }
+  .card .value { font-size: 1.5em; }
+  .two-col { grid-template-columns: minmax(0, 1fr); }
+  .tbl th, .tbl td { padding: .5em .7em; }
+  .preview { height: 16em; }
+}
