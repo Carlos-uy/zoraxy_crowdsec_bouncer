@@ -8,8 +8,8 @@ import (
 	"os"
 	"strings"
 
+	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/bouncer"
 	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/config"
-	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/decisions"
 	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/dynamiccapture"
 	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/info"
 	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/metrics"
@@ -22,81 +22,30 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-func startBouncer(g *errgroup.Group, ctx context.Context, pluginConfig *config.PluginConfig, logger *logrus.Logger, decisionCache *decisions.Cache, metricsHandler *metrics.MetricsHandler) {
+// pluginSpec is what Zoraxy learns from -introspect. store_test.go keeps .introspect and
+// index.json (the custom plugin store) in step with it.
+var pluginSpec = &plugin.IntroSpect{
+	ID:            info.PLUGIN_ID,
+	Name:          info.PLUGIN_NAME,
+	Author:        info.PLUGIN_AUTHOR,
+	AuthorContact: info.PLUGIN_AUTHOR_CONTACT,
+	Description:   info.PLUGIN_DESCRIPTION,
+	URL:           info.PLUGIN_URL,
+	Type:          plugin.PluginType_Router,
+	VersionMajor:  info.VERSION_MAJOR,
+	VersionMinor:  info.VERSION_MINOR,
+	VersionPatch:  info.VERSION_PATCH,
 
-	// Initialize the CrowdSec stream bouncer. It keeps the decision cache local
-	// and only requests deltas from LAPI at the configured interval.
-	bouncer := &csbouncer.StreamBouncer{
-		APIKey:              pluginConfig.APIKey,
-		APIUrl:              pluginConfig.AgentUrl,
-		UserAgent:           info.BOUNCER_USER_AGENT,
-		TickerInterval:      pluginConfig.StreamUpdateFrequency,
-		Scopes:              []string{"ip", "range"},
-		RetryInitialConnect: true,
-	}
-	if err := bouncer.Init(); err != nil {
-		logger.Fatalf("unable to initialize bouncer: %v", err)
-	}
+	DynamicCaptureSniff:   info.DYNAMIC_CAPTURE_SNIFF,
+	DynamicCaptureIngress: info.DYNAMIC_CAPTURE_INGRESS,
 
-	g.Go(func() error {
-		if err := bouncer.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
-			return err
-		}
-		return nil
-	})
-
-	g.Go(func() error {
-		for {
-			select {
-			case <-ctx.Done():
-				return nil
-			case update, ok := <-bouncer.Stream:
-				if !ok {
-					return nil
-				}
-				decisionCache.Apply(update)
-			}
-		}
-	})
-
-	// initialize and start a metrics provider
-	metricsProvider, err := csbouncer.NewMetricsProvider(
-		bouncer.APIClient,
-		info.BOUNCER_TYPE,
-		metricsHandler.MetricsUpdater,
-		logger,
-	)
-	if err != nil {
-		logger.Fatalf("unable to initialize metrics provider: %v", err)
-		panic(err)
-	}
-
-	g.Go(func() error {
-		return metricsProvider.Run(ctx)
-	})
+	UIPath: info.UI_PATH,
 }
 
 func main() {
 	// Serve the plugin introspect
 	// This will print the plugin introspect and exit if the -introspect flag is provided
-	pluginIntoSpect := &plugin.IntroSpect{
-		ID:            info.PLUGIN_ID,
-		Name:          info.PLUGIN_NAME,
-		Author:        info.PLUGIN_AUTHOR,
-		AuthorContact: info.PLUGIN_AUTHOR_CONTACT,
-		Description:   info.PLUGIN_DESCRIPTION,
-		URL:           info.PLUGIN_URL,
-		Type:          plugin.PluginType_Router,
-		VersionMajor:  info.VERSION_MAJOR,
-		VersionMinor:  info.VERSION_MINOR,
-		VersionPatch:  info.VERSION_PATCH,
-
-		DynamicCaptureSniff:   info.DYNAMIC_CAPTURE_SNIFF,
-		DynamicCaptureIngress: info.DYNAMIC_CAPTURE_INGRESS,
-
-		UIPath: info.UI_PATH,
-	}
-	runtimeCfg, err := plugin.ServeAndRecvSpec(pluginIntoSpect)
+	runtimeCfg, err := plugin.ServeAndRecvSpec(pluginSpec)
 	if err != nil {
 		//Terminate or enter standalone mode here
 		panic(err)
@@ -106,31 +55,36 @@ func main() {
 	pluginConfig := &config.PluginConfig{}
 	if err := pluginConfig.LoadConfig(); err != nil {
 		if errors.Is(err, config.ErrConfigCreated) {
+			// A default config.yaml was written; the plugin stays up so the UI can finish setup.
 			fmt.Fprintf(os.Stderr, "%v\n", err)
-			return
+		} else {
+			fmt.Fprintf(os.Stderr, "Error loading configuration: %v\n", err)
+			panic(err)
 		}
-		fmt.Fprintf(os.Stderr, "Error loading configuration: %v\n", err)
-		panic(err)
 	}
 
 	// initialize the logger
 	logger := logrus.StandardLogger()
 	logger.Level = pluginConfig.LogLevel
 
-	missingFields := pluginConfig.MissingRequiredFields()
-	onboardingMode := len(missingFields) > 0
-	configStatus := web.ConfigStatusResponse{
-		Onboarding:      onboardingMode,
-		BlockingEnabled: !onboardingMode,
+	// initialize metrics and register custom and CrowdSec metrics
+	metrics.Map.MustRegisterAll()
+	prometheus.MustRegister(csbouncer.TotalLAPICalls, csbouncer.TotalLAPIError)
+
+	// Everything that changes at runtime (config, decisions, the CrowdSec connection, stats,
+	// allowlist, block page) lives in the manager; the UI can reconfigure it without a restart.
+	manager, err := bouncer.New(bouncer.Options{
+		Logger:        logger,
+		Config:        pluginConfig,
+		ZoraxyVersion: runtimeCfg.RuntimeConst.ZoraxyVersion,
+		DataDir:       ".",
+	})
+	if err != nil {
+		panic(err)
 	}
-	if onboardingMode {
-		configStatus.MissingFields = missingFields
-		configStatus.Message = fmt.Sprintf(
-			"Bouncer onboarding mode: update %s in %s, then restart the plugin.",
-			strings.Join(missingFields, ", "),
-			info.CONFIGURATION_FILE,
-		)
-		logger.Warn(configStatus.Message)
+	if missing := manager.Status().MissingFields; len(missing) > 0 {
+		logger.Warnf("Bouncer onboarding mode: set %s in the plugin UI (or in %s). Nothing is blocked until then.",
+			strings.Join(missing, ", "), info.CONFIGURATION_FILE)
 	}
 
 	// initialize the path router
@@ -139,33 +93,21 @@ func main() {
 
 	// errGroup and context for plugin goroutines
 	g, ctx := errgroup.WithContext(context.Background())
-	decisionCache := decisions.NewCache()
-
-	// initialize metrics and register custom and CrowdSec metrics
-	metricsHandler := metrics.NewMetricsHandler(logger)
-	metrics.Map.MustRegisterAll()
-	prometheus.MustRegister(csbouncer.TotalLAPICalls, csbouncer.TotalLAPIError)
-
-	if !onboardingMode {
-		startBouncer(g, ctx, pluginConfig, logger, decisionCache, metricsHandler)
-	}
+	manager.Start(ctx)
 
 	/*
 		Dynamic Captures
 
 		If there is not a decision matching the requests IP, we will skip the request so
 		that it can be handled by the next plugin or Zoraxy itself.
-		If there is a decision for the request IP, we will accept the request and handle it in the dynamic capture handler.
-		We will also print the request information to the console for debugging purposes.
+		If there is a decision for the request IP, we will accept the request and handle it in the dynamic capture handler
+		(or deny it right in the sniff step when block_mode is "deny" and Zoraxy supports it).
 	*/
-	pathRouter.RegisterDynamicSniffHandler("/d_sniff", http.DefaultServeMux, func(dsfr *plugin.DynamicSniffForwardRequest) plugin.SniffResult {
-		return dynamiccapture.SniffHandler(logger, metricsHandler, pluginConfig, dsfr, decisionCache)
-	})
-	pathRouter.RegisterDynamicCaptureHandle(info.DYNAMIC_CAPTURE_INGRESS, http.DefaultServeMux, func(w http.ResponseWriter, r *http.Request) {
-		dynamiccapture.CaptureHandler(logger, w, r)
-	})
+	handler := dynamiccapture.NewHandler(logger, manager)
+	pathRouter.RegisterDynamicSniffHandler(info.DYNAMIC_CAPTURE_SNIFF, http.DefaultServeMux, handler.Sniff)
+	pathRouter.RegisterDynamicCaptureHandle(info.DYNAMIC_CAPTURE_INGRESS, http.DefaultServeMux, handler.Capture)
 
-	web.InitWebServer(logger, g, ctx, runtimeCfg.Port, configStatus)
+	web.InitWebServer(logger, g, ctx, runtimeCfg.Port, manager)
 
 	// Handle signals
 	utils.StartSignalHandler(logger, g, ctx)
@@ -175,6 +117,7 @@ func main() {
 		fmt.Printf("Process terminated with error of type %T: %v\n", err, err)
 		logrus.Fatalf("process terminated with error: %v", err)
 	} else {
+		manager.Stats.Flush()
 		logrus.Info("process terminated gracefully")
 	}
 }

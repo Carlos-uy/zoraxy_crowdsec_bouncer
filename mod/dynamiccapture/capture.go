@@ -3,23 +3,31 @@ package dynamiccapture
 import (
 	"net/http"
 
-	"github.com/sirupsen/logrus"
+	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/blockpage"
 )
 
-// The Capture handler is what handles the requests that were accepted by the Sniff handler
-// It is called for each request that was accepted by the Sniff handler.
-//
-// If the request was accepted, that means that there is a decision for the request IP,
+// Capture handles the requests that were accepted by the Sniff handler: it answers 403 with the
+// block page (see mod/blockpage). The client address and the scenario come from the sniff step,
+// matched through the X-Zoraxy-RequestID header that Zoraxy adds to both calls.
 //
 // TODO: implement a way to present a captcha if the decision is to present a captcha
-func CaptureHandler(logger *logrus.Logger, w http.ResponseWriter, r *http.Request) {
-	// This is the dynamic capture handler where it actually captures and handle the request
+func (h *Handler) Capture(w http.ResponseWriter, r *http.Request) {
+	info, _ := h.Pending.Take(r.Header.Get("X-Zoraxy-RequestID"))
+	body := blockpage.Render(h.Manager.Page.Get(), blockpage.Values{IP: info.IP, Host: r.Host, Scenario: info.Scenario})
 
-	// it would be really funny if we could return a 5 petabyte zip bomb or something,
-	// but let's not...
-
+	// Headers must be set before WriteHeader, or they are ignored.
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusForbidden)
-	w.Header().Set("Content-Type", "text/plain")
-	w.Write([]byte("Forbidden"))
-	logger.Infof("Request blocked: %s", r.RequestURI)
+	_, _ = w.Write(body)
+
+	h.Logger.Infof("Request blocked: ip=%s host=%q scenario=%s", orDash(info.IP), r.Host, orDash(info.Scenario))
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
 }

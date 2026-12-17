@@ -1,292 +1,300 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<!-- CSRF token, if your plugin need to make POST request to backend -->
-    <meta name="zoraxy.csrf.Token" content="{{.csrfToken}}">
-    <title>Zoraxy Crowdsec Bouncer Debug UI</title>
-    <link rel="stylesheet" href="/script/semantic/semantic.min.css">
-    <script src="/script/jquery-3.6.0.min.js"></script>
-    <script src="/script/semantic/semantic.min.js"></script>
-    <link rel="stylesheet" href="./styles.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="zoraxy.csrf.Token" content="{{.csrfToken}}">
+  <title>Zoraxy CrowdSec Bouncer</title>
+  <link rel="stylesheet" href="/script/semantic/semantic.min.css">
+  <script src="/script/jquery-3.6.0.min.js"></script>
+  <script src="/script/semantic/semantic.min.js"></script>
+  <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-<!-- Dark theme script must be included after body tag-->
 <link rel="stylesheet" href="/darktheme.css">
 <script src="/script/darktheme.js"></script>
-<div class="ui container">
-	<div class="ui basic segment">
-		<h1>Zoraxy Crowdsec Bouncer Debug UI</h1>
+<div class="ui container" id="app">
+  <div class="ui basic segment">
+    <h1>Zoraxy CrowdSec Bouncer</h1>
+    <p>
+      Version <span id="version">…</span>
+      <span id="update-note"></span> ·
+      <a href="https://github.com/Carlos-uy/zoraxy_crowdsec_bouncer" target="_blank" rel="noopener">GitHub</a>
+    </p>
+    <div id="banner"></div>
+    <div id="msg" class="ui small message" style="display:none"></div>
+  </div>
 
-		<div id="config-status-container"></div>
-		
-		<h2>Plugin Information</h2>
-		<p>Version: <span id="version-info">Loading...</span></p>
-		<p>
-			GitHub Repository: <a href="https://github.com/AnthonyMichaelTDM/zoraxy_crowdsec_bouncer">https://github.com/AnthonyMichaelTDM/zoraxy_crowdsec_bouncer</a>
-		</p>
-	</div>
-    <div class="ui divider"></div>
+  <h2>Status</h2>
+  <div class="ui four small statistics" id="cards"></div>
+  <table class="ui very basic collapsing table" id="status-table"></table>
 
-	<div class="ui basic segment">
-		<h2>Metrics</h2>
-		<button id="refresh-btn" class="ui basic small button" onclick="refreshMetrics()">
-			<i class="refresh icon"></i>
-			Refresh
-		</button>
+  <h2>Recent blocks</h2>
+  <p class="hint">Last 100 blocked requests (kept in <code>stats.json</code> across restarts).</p>
+  <div class="scroll-box"><table class="ui compact celled small table" id="recent">
+    <thead><tr><th>Time</th><th>IP</th><th>Host</th><th>Scenario</th><th>Origin</th></tr></thead><tbody></tbody>
+  </table></div>
 
-		<div class="metrics-dashboard" id="metrics-dashboard">
-			<div class="metric-card">
-				<div class="metric-title">Loading...</div>
-				<div class="metric-description">Please wait while metrics are loading</div>
-			</div>
-		</div>
-	</div>
-	
-	<div class="ui divider"></div>
+  <div class="ui two column stackable grid">
+    <div class="column">
+      <h3>Top blocked IPs</h3>
+      <table class="ui compact small table" id="top"><thead><tr><th>IP</th><th>Blocks</th></tr></thead><tbody></tbody></table>
+    </div>
+    <div class="column">
+      <h3>By host</h3>
+      <table class="ui compact small table" id="hosts"><thead><tr><th>Host</th><th>Processed</th><th>Blocked</th></tr></thead><tbody></tbody></table>
+    </div>
+  </div>
 
-	<div class="ui basic segment">
-    	<h2>[Received Headers]</h2>
-    	<pre id="headers-display">Loading...</pre>
-	</div>
+  <h2>Check an IP</h2>
+  <div class="ui action input fluid">
+    <input type="text" id="check-ip" placeholder="203.0.113.10">
+    <button class="ui button" id="check-btn">Check</button>
+  </div>
+  <div id="check-result" class="result-box"></div>
 
+  <h2>Allowlist</h2>
+  <p class="hint">Addresses that are never blocked: an IP, a CIDR range or a DDNS host name (resolved every 5 minutes).
+    Private, loopback and link-local addresses are already exempt unless <code>allow_private_ips</code> is off.</p>
+  <div class="ui action input fluid">
+    <input type="text" id="allow-input" placeholder="198.51.100.7, 198.51.100.0/24 or home.example.com">
+    <button class="ui button" id="allow-add">Add</button>
+  </div>
+  <table class="ui compact small table" id="allow-table"><thead><tr><th>Entry</th><th>Resolves to</th><th></th></tr></thead><tbody></tbody></table>
+
+  <h2>Configuration</h2>
+  <p class="hint">Saved to <code>config.yaml</code> and applied immediately; the connection to CrowdSec restarts only if its settings change.</p>
+  <form class="ui form" id="cfg-form" autocomplete="off">
+    <div class="two fields">
+      <div class="field"><label>CrowdSec LAPI URL</label><input id="f-agent_url" placeholder="http://crowdsec:8080"></div>
+      <div class="field"><label>API key <span id="key-note" class="hint"></span></label><input id="f-api_key" type="password" placeholder="leave empty to keep the current key"></div>
+    </div>
+    <div class="three fields">
+      <div class="field"><label>Update interval</label><input id="f-stream_update_frequency" placeholder="10s"></div>
+      <div class="field"><label>Log level</label>
+        <select id="f-log_level"><option>trace</option><option>debug</option><option>info</option><option>warning</option><option>error</option></select></div>
+      <div class="field"><label>Block mode</label>
+        <select id="f-block_mode"><option value="capture">capture (block page)</option><option value="deny">deny (Zoraxy answers 403, needs 3.3.6+)</option></select></div>
+    </div>
+    <div class="two fields">
+      <div class="field"><label>Client IP source</label>
+        <select id="f-ip_source"><option value="auto">auto (recommended)</option><option value="zoraxy">zoraxy (only the address Zoraxy resolved)</option><option value="headers">headers (trusted proxies only)</option></select></div>
+      <div class="field"><label>Trusted proxies (one IP/CIDR per line)</label><textarea id="f-trusted_proxies" rows="3" placeholder="10.0.0.0/8"></textarea></div>
+    </div>
+    <div class="two fields">
+      <div class="field"><label>Origins to enforce (one per line, empty = all)</label><textarea id="f-origins" rows="2" placeholder="crowdsec&#10;cscli"></textarea></div>
+      <div class="field"><label>Block page file (.html in the plugin folder; empty = block.html or built-in)</label><input id="f-block_page_file" placeholder="block.html"></div>
+    </div>
+    <div class="inline fields">
+      <div class="field"><div class="ui checkbox"><input type="checkbox" id="f-is_proxied_behind_cloudflare"><label>Behind Cloudflare</label></div></div>
+      <div class="field"><div class="ui checkbox"><input type="checkbox" id="f-allow_private_ips"><label>Never block private networks</label></div></div>
+    </div>
+    <details>
+      <summary>TLS towards the Local API</summary>
+      <div class="three fields" style="margin-top:.7em">
+        <div class="field"><label>CA certificate file</label><input id="f-lapi_ca_cert_path"></div>
+        <div class="field"><label>Client certificate file</label><input id="f-lapi_cert_path"></div>
+        <div class="field"><label>Client key file</label><input id="f-lapi_key_path"></div>
+      </div>
+      <div class="field"><div class="ui checkbox"><input type="checkbox" id="f-lapi_insecure_skip_verify"><label>Skip certificate verification (not recommended)</label></div></div>
+    </details>
+    <br>
+    <button type="submit" class="ui primary button" id="cfg-save">Save and apply</button>
+  </form>
+
+  <h2>Block page</h2>
+  <p class="hint">Placeholders: <code>{{IP}}</code> <code>{{HOST}}</code> <code>{{SCENARIO}}</code> <code>{{TIME}}</code>.
+    Put your own <code>block.html</code> next to the plugin binary (or set a file name above).</p>
+  <p id="bp-info"></p>
+  <button class="ui small button" id="bp-current">Preview page in use</button>
+  <button class="ui small button" id="bp-default">Show default template</button>
+  <div id="bp-out" style="display:none">
+    <iframe id="bp-frame" sandbox="" class="preview"></iframe>
+    <textarea id="bp-src" class="source" readonly rows="10" style="display:none"></textarea>
+  </div>
 </div>
 
-	<script>
-        // Global state
-        let refreshing = false;
-        
-        // Utility functions
-        function escapeHtml(text) {
-            const div = document.createElement('div');
-            div.textContent = text;
-            return div.innerHTML;
-        }
-        
-        function wrapError(message) {
-            return `<span class="error">Error: ${escapeHtml(message)}</span>`;
-        }
-        
-        // API functions
-        async function fetchVersion() {
-			const versionInfo = document.getElementById('version-info');
+<script>
+const $ = id => document.getElementById(id);
+const csrf = () => (document.querySelector('meta[name="zoraxy.csrf.Token"]') || {}).content || '';
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = n => Number(n || 0).toLocaleString();
+let msgTimer;
 
-			$.ajax({
-				url: './api/version',
-				method: 'GET',
-				dataType: 'json',
-				success: function(data) {
-					let versionText = escapeHtml(data.version);
+function flash(text, ok) {
+  const m = $('msg');
+  m.className = 'ui small message ' + (ok === false ? 'negative' : ok ? 'positive' : '');
+  m.textContent = text; m.style.display = '';
+  clearTimeout(msgTimer);
+  msgTimer = setTimeout(() => { m.style.display = 'none'; }, 6000);
+}
 
-					if (data.checkError) {
-						versionText += ` <span class="tooltip" data-tooltip="${escapeHtml(data.checkError)}" data-inverted="" data-position="top left">(version check failed)</span>`;
-					} else if (data.isLatest) {
-						versionText += ' (latest)';
-					} else {
-						versionText += ` <a href="${escapeHtml(data.updateLink)}">(update available)</a>`;
-					}
-					versionInfo.innerHTML = versionText;
-				},
-				error: function(xhr, status, error) {
-					versionInfo.innerHTML = wrapError(`Failed to fetch version: ${xhr.status} ${xhr.statusText}`);
-				}
-			});
-        }
-        
-        async function fetchMetrics() {
-			metricsDashboard = document.getElementById('metrics-dashboard');
+async function api(path, opts) {
+  opts = opts || {};
+  const headers = Object.assign({}, opts.headers || {});
+  if (opts.method === 'POST') headers['X-CSRF-Token'] = csrf();
+  const r = await fetch('./api/' + path, Object.assign({}, opts, { headers }));
+  let body = null;
+  try { body = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error((body && body.error) || ('HTTP ' + r.status));
+  return body;
+}
 
-			$.ajax({
-				url: './api/metrics',
-				method: 'GET',
-				dataType: 'json',
-				success: function(data) {
-					// If there's an error, show it
-					if (data.error) {
-						metricsDashboard.innerHTML = `
-							<div class="ui message error">
-								<div class="metric-title">Error</div>
-								<div class="metric-description error">${wrapError(data.error)}</div>
-							</div>
-						`;
-						return;
-					}
+const lines = v => v.split('\n').map(s => s.trim()).filter(Boolean);
+const ago = t => {
+  if (!t || t.startsWith('0001')) return 'never';
+  const s = Math.max(0, Math.round((Date.now() - new Date(t)) / 1000));
+  if (s < 60) return s + ' s ago';
+  if (s < 3600) return Math.round(s / 60) + ' min ago';
+  if (s < 86400) return Math.round(s / 3600) + ' h ago';
+  return Math.round(s / 86400) + ' d ago';
+};
 
-					// Build up the HTML for metrics
-					let html = '';
+function card(value, label) {
+  return '<div class="statistic"><div class="value">' + esc(value) + '</div><div class="label">' + esc(label) + '</div></div>';
+}
 
-					// Blocked requests card
-					const blockedTotal = Object.values(data.blockedRequests).reduce((sum, val) => sum + val, 0);
-					let breakdown = '';
-					if (Object.keys(data.blockedRequests).length > 0) {
-						for (const [hostname, count] of Object.entries(data.blockedRequests)) {
-							breakdown += `<div class="metric-breakdown-item"><span class="metric-label">${escapeHtml(hostname)}</span><span class="metric-count">${count}</span></div>`;
-						}
-					} else {
-						breakdown = '<div class="metric-breakdown-item"><span class="metric-label">No data</span><span class="metric-count">0</span></div>';
-					}
-					html += `
-						<div class="metric-card">
-							<div class="metric-title">Blocked Requests</div>
-							<div class="metric-value">${blockedTotal}</div>
-							<div class="metric-description">Total requests blocked by CrowdSec decisions</div>
-							<div class="metric-breakdown">
-								${breakdown}
-							</div>
-						</div>
-					`;
+let formLoaded = false;
+function fillForm(c) {
+  for (const k of ['agent_url','stream_update_frequency','log_level','block_mode','ip_source','block_page_file','lapi_ca_cert_path','lapi_cert_path','lapi_key_path'])
+    $('f-' + k).value = c[k] || '';
+  for (const k of ['is_proxied_behind_cloudflare','allow_private_ips','lapi_insecure_skip_verify'])
+    $('f-' + k).checked = !!c[k];
+  $('f-trusted_proxies').value = (c.trusted_proxies || []).join('\n');
+  $('f-origins').value = (c.origins || []).join('\n');
+  $('f-api_key').value = '';
+  $('key-note').textContent = c.api_key_from_env
+    ? '(taken from the ' + c.api_key_env_name + ' environment variable)'
+    : (c.api_key_set ? '(set)' : '(not set)');
+  $('f-api_key').disabled = !!c.api_key_from_env;
+}
 
-					// Processed requests card
-					const processedTotal = Object.values(data.processedRequests).reduce((sum, val) => sum + val, 0);
-					breakdown = '';
-					if (Object.keys(data.processedRequests).length > 0) {
-						for (const [hostname, count] of Object.entries(data.processedRequests)) {
-							breakdown += `<div class="metric-breakdown-item"><span class="metric-label">${escapeHtml(hostname)}</span><span class="metric-count">${count}</span></div>`;
-						}
-					} else {
-						breakdown = '<div class="metric-breakdown-item"><span class="metric-label">No data</span><span class="metric-count">0</span></div>';
-					}
-					html += `
-						<div class="metric-card">
-							<div class="metric-title">Processed Requests</div>
-							<div class="metric-value">${processedTotal}</div>
-							<div class="metric-description">Total requests processed by the bouncer</div>
-							<div class="metric-breakdown">
-								${breakdown}
-							</div>
-						</div>
-					`;
-					
-					// Block rate card
-					html += `
-						<div class="metric-card">
-							<div class="metric-title">Block Rate</div>
-							<div class="metric-value">${data.blockRate.toFixed(1)}%</div>
-							<div class="metric-description">Percentage of requests blocked</div>
-						</div>
-					`;
-					
-					// Render the metrics dashboard
-					metricsDashboard.innerHTML = html;
-				},
-				error: function(xhr, status, error) {
-					metricsDashboard.innerHTML = `
-						<div class="ui message error three columns">
-							<div class="metric-title">Error</div>
-							<div class="metric-description error">${wrapError(`Failed to fetch metrics: ${xhr.status} ${xhr.statusText}`)}</div>
-						</div>
-					`;
-				}
-			});
-        }
+function render(s) {
+  $('version').textContent = s.version;
+  let banner = '';
+  if (s.onboarding) {
+    banner += '<div class="ui warning message"><b>Setup needed.</b> Nothing is blocked yet. Fill in: ' +
+      esc((s.missingFields || []).join(', ')) + ' in the Configuration section below.</div>';
+  } else if (s.error) {
+    banner += '<div class="ui negative message"><b>Problem:</b> ' + esc(s.error) + '</div>';
+  } else if (s.stale) {
+    banner += '<div class="ui warning message"><b>No recent answer from CrowdSec.</b> Last update: ' + esc(ago(s.lastUpdate)) +
+      '. Blocking keeps using the decisions already loaded; check the LAPI URL and API key.</div>';
+  }
+  if (s.config.block_mode === 'deny' && s.blockMode !== 'deny')
+    banner += '<div class="ui warning message">Block mode is <b>deny</b>, but this Zoraxy (' + esc(s.zoraxyVersion || 'unknown version') +
+      ') does not support it, so the block page (capture) is used.</div>';
+  if (s.blockPage && s.blockPage.error)
+    banner += '<div class="ui warning message">Block page: ' + esc(s.blockPage.error) + ' (built-in page used)</div>';
+  $('banner').innerHTML = banner;
 
-		async function fetchConfigStatus() {
-			const statusContainer = document.getElementById('config-status-container');
+  const st = s.stats || {};
+  const rate = st.processed_total ? (100 * st.blocked_total / st.processed_total).toFixed(2) + ' %' : '0 %';
+  $('cards').innerHTML = card(fmt(s.decisions), 'Active decisions') + card(fmt(st.blocked_total), 'Blocked') +
+    card(fmt(st.processed_total), 'Processed') + card(rate, 'Block rate');
+  $('status-table').innerHTML = [
+    ['CrowdSec connection', s.onboarding ? 'not configured' : (s.running ? (s.stale ? 'no recent answer' : 'running') : 'stopped')],
+    ['Last decisions update', ago(s.lastUpdate)],
+    ['Block mode in use', s.blockMode],
+    ['Client IP source', s.ipSource],
+    ['Zoraxy version', s.zoraxyVersion || 'unknown'],
+    ['Block page', s.blockPage ? (s.blockPage.source + (s.blockPage.path ? ' (' + s.blockPage.path + ')' : '')) : '-'],
+  ].map(r => '<tr><td><b>' + esc(r[0]) + '</b></td><td>' + esc(r[1]) + '</td></tr>').join('');
 
-			$.ajax({
-				url: './api/config-status',
-				method: 'GET',
-				dataType: 'json',
-				success: function(data) {
-					if (!data.onboarding) {
-						statusContainer.innerHTML = '';
-						return;
-					}
+  $('recent').tBodies[0].innerHTML = (st.recent || []).map(b =>
+    '<tr><td>' + esc(new Date(b.time).toLocaleString()) + '</td><td>' + esc(b.ip) + '</td><td>' + esc(b.host) +
+    '</td><td>' + esc(b.scenario || '-') + '</td><td>' + esc(b.origin || '-') + '</td></tr>').join('') ||
+    '<tr><td colspan="5">Nothing blocked yet.</td></tr>';
+  $('top').tBodies[0].innerHTML = (st.top_ips || []).map(t => '<tr><td>' + esc(t.ip) + '</td><td>' + fmt(t.count) + '</td></tr>').join('') ||
+    '<tr><td colspan="2">-</td></tr>';
+  const hosts = Object.keys(st.processed || {}).sort((a, b) => st.processed[b] - st.processed[a]);
+  $('hosts').tBodies[0].innerHTML = hosts.slice(0, 20).map(h =>
+    '<tr><td>' + esc(h) + '</td><td>' + fmt(st.processed[h]) + '</td><td>' + fmt((st.blocked || {})[h]) + '</td></tr>').join('') ||
+    '<tr><td colspan="3">-</td></tr>';
 
-					const missingFields = Array.isArray(data.missingFields) && data.missingFields.length > 0
-						? data.missingFields.map(escapeHtml).join(', ')
-						: 'none';
+  const resolved = {};
+  (s.allowHosts || []).forEach(h => { resolved[h.host] = h; });
+  $('allow-table').tBodies[0].innerHTML = (s.allowlist || []).map(e => {
+    const h = resolved[e];
+    const info = h ? (h.error ? '<span class="err">' + esc(h.error) + '</span>' : esc((h.ips || []).join(', ')) + ' <span class="hint">(' + esc(ago(h.resolved)) + ')</span>') : '';
+    return '<tr><td>' + esc(e) + '</td><td>' + info + '</td><td><button class="ui mini button" data-rm="' + esc(e) + '">Remove</button></td></tr>';
+  }).join('') || '<tr><td colspan="3">Empty.</td></tr>';
 
-					statusContainer.innerHTML = `
-						<div class="ui warning message">
-							<div class="header">Onboarding Required</div>
-							<p>${escapeHtml(data.message || 'Configure the plugin to enable blocking.')}</p>
-							<p><strong>Missing fields:</strong> ${missingFields}</p>
-							<p>Blocking is currently disabled until configuration is completed and the plugin is restarted.</p>
-						</div>
-					`;
-				},
-				error: function(xhr) {
-					statusContainer.innerHTML = `
-						<div class="ui message error">
-							<div class="header">Unable to load configuration status</div>
- 							<p>${wrapError('Failed to fetch config status: ' + xhr.status + ' ' + xhr.statusText)}</p>						</div>
-					`;
-				}
-			});
-		}
-        
-        async function fetchHeaders() {
-			headersDisplay = document.getElementById('headers-display');
+  $('bp-info').textContent = s.blockPage ? 'In use: ' + s.blockPage.source + (s.blockPage.path ? ' – ' + s.blockPage.path : '') : '';
+  if (!formLoaded) { fillForm(s.config); formLoaded = true; }
+  else { $('key-note').textContent = s.config.api_key_from_env ? '(taken from the ' + s.config.api_key_env_name + ' environment variable)' : (s.config.api_key_set ? '(set)' : '(not set)'); }
+}
 
-			$.ajax({
-				url: './api/headers',
-				method: 'GET',
-				dataType: 'json',
-				success: function(data) {
-					let headersText = '';
-					const sortedHeaders = Object.keys(data.headers).sort();
+async function refresh() {
+  try { render(await api('status')); } catch (e) { flash('Cannot load status: ' + e.message, false); }
+}
 
-					for (const headerName of sortedHeaders) {
-						const values = data.headers[headerName];
-						for (const value of values) {
-							headersText += `${headerName}: ${escapeHtml(value)}\n`;
-						}
-					}
+async function loadVersion() {
+  try {
+    const v = (await api('version')).update;
+    if (v.newer) $('update-note').innerHTML = ' · <a target="_blank" rel="noopener" href="' + esc(v.url) + '">new version ' + esc(v.latest) + ' available</a>';
+  } catch (e) {}
+}
 
-					if (headersText === '') {
-						headersText = 'No headers received yet.';
-					}
-					headersDisplay.textContent = headersText;
-				},
-				error: function(xhr, status, error) {
-					headersDisplay.innerHTML = wrapError(`Failed to fetch headers: ${xhr.status} ${xhr.statusText}`);
-				}
-			});
-        }
-        
-        // Refresh functions
-        async function refreshMetrics() {
-            if (refreshing) return;
-            
-            refreshing = true;
-			$("#refresh-btn").addClass("loading")
-            const button = document.getElementById('refresh-btn');
-            const originalText = button.innerHTML;
-			button.disabled = true;
+$('check-btn').onclick = async () => {
+  const ip = $('check-ip').value.trim(); if (!ip) return;
+  const box = $('check-result');
+  try {
+    const r = await api('check-ip?ip=' + encodeURIComponent(ip));
+    let t = '<b>' + esc(r.ip) + '</b>: ';
+    if (r.exempt) t += 'exempt (' + esc(r.exempt) + ')' + (r.banned ? ', although it has a ban' : '');
+    else if (r.banned) t += (r.wouldBlock ? 'would be <b>blocked</b>' : 'has a ban but blocking is not active') + ' – decision ' + esc(r.decision) +
+      (r.scenario ? ', scenario ' + esc(r.scenario) : '') + (r.origin ? ', origin ' + esc(r.origin) : '');
+    else t += 'no ban, allowed';
+    box.innerHTML = t;
+  } catch (e) { box.textContent = e.message; }
+};
+$('check-ip').onkeydown = e => { if (e.key === 'Enter') $('check-btn').click(); };
 
-            try {
-                await fetchMetrics();
-                
-                // Show success feedback briefly
-                setTimeout(() => {
-                    button.disabled = false;
-                    refreshing = false;
-					$("#refresh-btn").removeClass("loading")
-                }, 1000);
-                
-            } catch (error) {
-                console.error('Failed to refresh metrics:', error);
-                setTimeout(() => {
-                    button.disabled = false;
-                    refreshing = false;
-					$("#refresh-btn").removeClass("loading")
-                }, 2000);
-            }
-        }
-        
-        async function loadAll() {
-            await Promise.all([
-                fetchVersion(),
-				fetchConfigStatus(),
-                fetchMetrics(),
-                fetchHeaders()
-            ]);
-        }
-        
-        // Initialize on page load
-        document.addEventListener('DOMContentLoaded', loadAll);
-    </script>
+$('allow-add').onclick = async () => {
+  const v = $('allow-input').value.trim(); if (!v) return;
+  try { await api('allow-add?ip=' + encodeURIComponent(v), { method: 'POST' }); $('allow-input').value = ''; flash('Added to the allowlist', true); refresh(); }
+  catch (e) { flash(e.message, false); }
+};
+$('allow-input').onkeydown = e => { if (e.key === 'Enter') $('allow-add').click(); };
+$('allow-table').onclick = async e => {
+  const b = e.target.closest('button[data-rm]'); if (!b) return;
+  try { await api('allow-remove?ip=' + encodeURIComponent(b.dataset.rm), { method: 'POST' }); refresh(); }
+  catch (err) { flash(err.message, false); }
+};
+
+$('cfg-form').onsubmit = async e => {
+  e.preventDefault();
+  const body = {
+    agent_url: $('f-agent_url').value, stream_update_frequency: $('f-stream_update_frequency').value,
+    log_level: $('f-log_level').value, block_mode: $('f-block_mode').value, ip_source: $('f-ip_source').value,
+    block_page_file: $('f-block_page_file').value, trusted_proxies: lines($('f-trusted_proxies').value),
+    origins: lines($('f-origins').value), is_proxied_behind_cloudflare: $('f-is_proxied_behind_cloudflare').checked,
+    allow_private_ips: $('f-allow_private_ips').checked, lapi_ca_cert_path: $('f-lapi_ca_cert_path').value,
+    lapi_cert_path: $('f-lapi_cert_path').value, lapi_key_path: $('f-lapi_key_path').value,
+    lapi_insecure_skip_verify: $('f-lapi_insecure_skip_verify').checked,
+  };
+  if (!$('f-api_key').disabled && $('f-api_key').value.trim()) body.api_key = $('f-api_key').value;
+  try {
+    const r = await api('config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    fillForm(r.config); flash('Configuration saved and applied', true); refresh();
+  } catch (err) { flash(err.message, false); }
+};
+
+async function showPage(def) {
+  try {
+    const r = await api('block-page' + (def ? '?default=1' : ''));
+    $('bp-out').style.display = '';
+    const frame = $('bp-frame'), src = $('bp-src');
+    if (def) { frame.style.display = 'none'; src.style.display = ''; src.value = r.html; }
+    else { src.style.display = 'none'; frame.style.display = ''; frame.srcdoc = r.html; }
+  } catch (e) { flash(e.message, false); }
+}
+$('bp-current').onclick = () => showPage(false);
+$('bp-default').onclick = () => showPage(true);
+
+refresh(); loadVersion();
+setInterval(refresh, 10000);
+</script>
 </body>
 </html>

@@ -53,7 +53,8 @@ var Map = metricMap{
 		LabelKeys:    []string{"origin", "hostname"},
 		LastValueMap: make(map[string]float64),
 		KeyFunc: func(labels []*io_prometheus_client.LabelPair) string {
-			return getLabelValue(labels, "origin") + getLabelValue(labels, "hostname")
+			// The separator keeps origin "ab" + host "c" apart from origin "a" + host "bc".
+			return getLabelValue(labels, "origin") + "\x00" + getLabelValue(labels, "hostname")
 		},
 	},
 	PROCESSED_REQUESTS: {
@@ -82,35 +83,32 @@ func getLabelValue(labels []*io_prometheus_client.LabelPair, key string) string 
 }
 
 type MetricsHandler struct {
-	Lock   sync.RWMutex
-	logger *logrus.Logger
+	// updateLock serialises MetricsUpdater, the only user of the LastValueMap bookkeeping. The
+	// request path does not take it: incrementing a Prometheus gauge is already atomic, so
+	// requests never wait for each other or for a metrics report.
+	updateLock sync.Mutex
+	logger     *logrus.Logger
 }
 
 func NewMetricsHandler(logger *logrus.Logger) *MetricsHandler {
-	// Initialization logic for MetricsHandler if needed
-	mh := &MetricsHandler{
-		logger: logger,
-		Lock:   sync.RWMutex{},
-	}
-
-	return mh
+	return &MetricsHandler{logger: logger}
 }
 
+// UnknownOrigin labels decisions that carry no origin.
+const UnknownOrigin = "unknown"
+
+// MarkRequestDropped counts a blocked request. hostname must already be a bounded label (see
+// stats.Store.Host), because the Host header is chosen by the client.
 func (mh *MetricsHandler) MarkRequestDropped(hostname string, decision *models.Decision) {
-	mh.Lock.Lock()
-	defer mh.Lock.Unlock()
-
-	// Increment the dropped requests metric
-	// This is a simple counter, so we just increment the value
-	Map[DROPPED_REQUESTS].Gauge.With(prometheus.Labels{"origin": *decision.Origin, "hostname": hostname}).Inc()
+	origin := UnknownOrigin
+	if decision != nil && decision.Origin != nil && *decision.Origin != "" {
+		origin = *decision.Origin
+	}
+	Map[DROPPED_REQUESTS].Gauge.With(prometheus.Labels{"origin": origin, "hostname": hostname}).Inc()
 }
 
+// MarkRequestProcessed counts a request examined by the bouncer.
 func (mh *MetricsHandler) MarkRequestProcessed(hostname string) {
-	mh.Lock.Lock()
-	defer mh.Lock.Unlock()
-
-	// Increment the processed requests metric
-	// This is a simple counter, so we just increment the value
 	Map[PROCESSED_REQUESTS].Gauge.With(prometheus.Labels{"hostname": hostname}).Inc()
 }
 
@@ -119,8 +117,8 @@ func (mh *MetricsHandler) MetricsUpdater(met *models.RemediationComponentsMetric
 	// Implementation goes here
 	mh.logger.Debug("Updating metrics...")
 
-	mh.Lock.RLock()
-	defer mh.Lock.RUnlock()
+	mh.updateLock.Lock()
+	defer mh.updateLock.Unlock()
 
 	// Most of the common fields are set automatically by the metrics provider
 	// We only need to care about the metrics themselves
@@ -161,21 +159,22 @@ func (mh *MetricsHandler) MetricsUpdater(met *models.RemediationComponentsMetric
 				mh.logger.Debugf("Sending %s for %+v %f", cfg.Name, labelMap, valueToReport)
 			} else {
 				// the final value to send must be relative, and never negative
-				// because the firewall counter may have been reset since last collection.
+				// because the counter may have been reset since last collection.
 				key := cfg.KeyFunc(labels)
 
-				// no need to guard access to LastValueMap, as we are in the main thread -- it's
-				// the gauge that is updated by the requests
-				valueToReport = gaugeValue - cfg.LastValueMap[key]
+				// LastValueMap is only touched here, under updateLock.
+				previous := cfg.LastValueMap[key]
+				valueToReport = gaugeValue - previous
 
 				if valueToReport < 0 {
-					valueToReport = -valueToReport
+					// The counter went back: everything counted since the reset is new.
+					valueToReport = gaugeValue
 
 					mh.logger.Warningf("metric value for %s %+v is negative, assuming external counter was reset", cfg.Name, labelMap)
 				}
 
 				cfg.LastValueMap[key] = gaugeValue
-				mh.logger.Debugf("Sending %s for %+v %f | current value: %f | previous value: %f", cfg.Name, labelMap, valueToReport, gaugeValue, cfg.LastValueMap[key])
+				mh.logger.Debugf("Sending %s for %+v %f | current value: %f | previous value: %f", cfg.Name, labelMap, valueToReport, gaugeValue, previous)
 			}
 
 			met.Metrics[0].Items = append(met.Metrics[0].Items, &models.MetricsDetailItem{

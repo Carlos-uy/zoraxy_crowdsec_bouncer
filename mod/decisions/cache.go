@@ -6,6 +6,8 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/crowdsecurity/crowdsec/pkg/models"
 	"github.com/gaissmai/bart"
@@ -32,6 +34,10 @@ type Cache struct {
 	// can be removed from the prefix it was originally indexed under.
 	decisions map[int64]*models.Decision
 	trie      bart.Table[entry]
+
+	// updatedAt is the time of the last stream response, even an empty one: it shows that the
+	// connection to CrowdSec is alive.
+	updatedAt atomic.Int64 // unix nanoseconds, 0 = never
 }
 
 func NewCache() *Cache {
@@ -141,7 +147,11 @@ func (c *Cache) index(decision *models.Decision) {
 
 // Apply updates the cache with one response from /v1/decisions/stream.
 func (c *Cache) Apply(update *models.DecisionsStreamResponse) {
-	if update == nil || (len(update.New) == 0 && len(update.Deleted) == 0) {
+	if update == nil {
+		return
+	}
+	c.updatedAt.Store(time.Now().UnixNano())
+	if len(update.New) == 0 && len(update.Deleted) == 0 {
 		return
 	}
 
@@ -170,10 +180,36 @@ func (c *Cache) Apply(update *models.DecisionsStreamResponse) {
 	}
 }
 
+// Len returns the number of ban decisions in the cache.
+func (c *Cache) Len() int {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return len(c.decisions)
+}
+
+// LastUpdate returns when the last stream response was applied (zero if none yet).
+func (c *Cache) LastUpdate() time.Time {
+	if n := c.updatedAt.Load(); n != 0 {
+		return time.Unix(0, n)
+	}
+	return time.Time{}
+}
+
 // GetBan returns the most specific matching IP or CIDR ban decision, if any.
 func (c *Cache) GetBan(rawIP string) *models.Decision {
 	ip, err := netip.ParseAddr(rawIP)
 	if err != nil {
+		return nil
+	}
+	return c.GetBanAddr(ip)
+}
+
+// GetBanAddr is GetBan for an already parsed address.
+func (c *Cache) GetBanAddr(ip netip.Addr) *models.Decision {
+	// The trie keeps IPv4 and IPv6 apart, so ::ffff:203.0.113.5 would never match a ban on
+	// 203.0.113.5 unless it is first turned into its IPv4 form.
+	ip = ip.Unmap()
+	if !ip.IsValid() {
 		return nil
 	}
 

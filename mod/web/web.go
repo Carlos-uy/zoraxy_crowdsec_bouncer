@@ -4,15 +4,19 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
-	"sync"
+	"strings"
 	"time"
 
+	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/blockpage"
+	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/bouncer"
+	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/config"
 	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/info"
-	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/metrics"
+	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/update"
 	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/zoraxy_plugin"
-	"github.com/prometheus/client_golang/prometheus"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/sync/errgroup"
 )
@@ -20,280 +24,306 @@ import (
 //go:embed www/*
 var content embed.FS
 
-// API response structures
-type VersionInfo struct {
-	Version    string `json:"version"`
+const maxBody = 64 << 10
+
+// Server serves the plugin UI and its JSON API. Everything that changes state is POST-only.
+type Server struct {
+	Logger  *logrus.Logger
+	Manager *bouncer.Manager
+}
+
+// ConfigView is the configuration as the UI sees it. The API key is never returned.
+type ConfigView struct {
+	AgentURL               string   `json:"agent_url"`
+	APIKeySet              bool     `json:"api_key_set"`
+	APIKeyFromEnv          bool     `json:"api_key_from_env"`
+	APIKeyEnvName          string   `json:"api_key_env_name"`
+	StreamUpdateFrequency  string   `json:"stream_update_frequency"`
+	LogLevel               string   `json:"log_level"`
+	IsProxiedBehindCF      bool     `json:"is_proxied_behind_cloudflare"`
+	IPSource               string   `json:"ip_source"`
+	TrustedProxies         []string `json:"trusted_proxies"`
+	AllowPrivateIPs        bool     `json:"allow_private_ips"`
+	BlockMode              string   `json:"block_mode"`
+	BlockPageFile          string   `json:"block_page_file"`
+	Origins                []string `json:"origins"`
+	LAPICAPath             string   `json:"lapi_ca_cert_path"`
+	LAPICertPath           string   `json:"lapi_cert_path"`
+	LAPIKeyPath            string   `json:"lapi_key_path"`
+	LAPIInsecureSkipVerify bool     `json:"lapi_insecure_skip_verify"`
+}
+
+// ConfigUpdate is what the UI sends. A missing field stays unchanged; api_key "" keeps the
+// current key.
+type ConfigUpdate struct {
+	AgentURL               *string   `json:"agent_url"`
+	APIKey                 *string   `json:"api_key"`
+	StreamUpdateFrequency  *string   `json:"stream_update_frequency"`
+	LogLevel               *string   `json:"log_level"`
+	IsProxiedBehindCF      *bool     `json:"is_proxied_behind_cloudflare"`
+	IPSource               *string   `json:"ip_source"`
+	TrustedProxies         *[]string `json:"trusted_proxies"`
+	AllowPrivateIPs        *bool     `json:"allow_private_ips"`
+	BlockMode              *string   `json:"block_mode"`
+	BlockPageFile          *string   `json:"block_page_file"`
+	Origins                *[]string `json:"origins"`
+	LAPICAPath             *string   `json:"lapi_ca_cert_path"`
+	LAPICertPath           *string   `json:"lapi_cert_path"`
+	LAPIKeyPath            *string   `json:"lapi_key_path"`
+	LAPIInsecureSkipVerify *bool     `json:"lapi_insecure_skip_verify"`
+}
+
+func viewOf(c *config.PluginConfig) ConfigView {
+	return ConfigView{
+		AgentURL: c.AgentUrl, APIKeySet: c.EffectiveAPIKey() != "" && c.EffectiveAPIKey() != config.PlaceholderAPIKey,
+		APIKeyFromEnv: config.APIKeyFromEnv(), APIKeyEnvName: config.EnvAPIKey,
+		StreamUpdateFrequency: c.StreamUpdateFrequency, LogLevel: c.LogLevelString,
+		IsProxiedBehindCF: c.IsProxiedBehindCloudflare, IPSource: c.IPSource,
+		TrustedProxies: nonNil(c.TrustedProxies), AllowPrivateIPs: c.PrivateAllowed(),
+		BlockMode: c.BlockMode, BlockPageFile: c.BlockPageFile, Origins: nonNil(c.Origins),
+		LAPICAPath: c.LAPICAPath, LAPICertPath: c.LAPICertPath, LAPIKeyPath: c.LAPIKeyPath,
+		LAPIInsecureSkipVerify: c.LAPIInsecureSkipVerify,
+	}
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+// Apply returns a copy of base with the update merged in.
+func (u ConfigUpdate) Apply(base *config.PluginConfig) *config.PluginConfig {
+	c := base.Clone()
+	set := func(dst *string, src *string) {
+		if src != nil {
+			*dst = strings.TrimSpace(*src)
+		}
+	}
+	set(&c.AgentUrl, u.AgentURL)
+	if u.APIKey != nil && strings.TrimSpace(*u.APIKey) != "" {
+		c.APIKey = strings.TrimSpace(*u.APIKey)
+	}
+	set(&c.StreamUpdateFrequency, u.StreamUpdateFrequency)
+	set(&c.LogLevelString, u.LogLevel)
+	if u.IsProxiedBehindCF != nil {
+		c.IsProxiedBehindCloudflare = *u.IsProxiedBehindCF
+	}
+	set(&c.IPSource, u.IPSource)
+	if u.TrustedProxies != nil {
+		c.TrustedProxies = *u.TrustedProxies
+	}
+	if u.AllowPrivateIPs != nil {
+		v := *u.AllowPrivateIPs
+		c.AllowPrivateIPs = &v
+	}
+	set(&c.BlockMode, u.BlockMode)
+	set(&c.BlockPageFile, u.BlockPageFile)
+	if u.Origins != nil {
+		c.Origins = *u.Origins
+	}
+	set(&c.LAPICAPath, u.LAPICAPath)
+	set(&c.LAPICertPath, u.LAPICertPath)
+	set(&c.LAPIKeyPath, u.LAPIKeyPath)
+	if u.LAPIInsecureSkipVerify != nil {
+		c.LAPIInsecureSkipVerify = *u.LAPIInsecureSkipVerify
+	}
+	return c
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, status int, err error) {
+	writeJSON(w, status, map[string]string{"error": err.Error()})
+}
+
+// post wraps a handler so that only POST is accepted.
+func post(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", http.MethodPost)
+			writeErr(w, http.StatusMethodNotAllowed, errors.New("use POST"))
+			return
+		}
+		h(w, r)
+	}
+}
+
+func get(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", http.MethodGet)
+			writeErr(w, http.StatusMethodNotAllowed, errors.New("use GET"))
+			return
+		}
+		h(w, r)
+	}
+}
+
+// StatusResponse is what /api/status returns.
+type StatusResponse struct {
+	bouncer.Status
+	Version   string            `json:"version"`
+	BlockPage blockpage.Info    `json:"blockPage"`
+	Config    ConfigView        `json:"config"`
+	Hosts     any               `json:"allowHosts"`
+	Allowlist []string          `json:"allowlist"`
+	Stats     any               `json:"stats"`
+	Update    *UpdateInfo       `json:"update,omitempty"`
+	Extra     map[string]string `json:"extra,omitempty"`
+}
+
+// UpdateInfo is the result of the (cached) version check.
+type UpdateInfo struct {
 	Latest     string `json:"latest,omitempty"`
-	UpdateLink string `json:"updateLink,omitempty"`
-	IsLatest   bool   `json:"isLatest"`
+	URL        string `json:"url,omitempty"`
+	Newer      bool   `json:"newer"`
 	CheckError string `json:"checkError,omitempty"`
 }
 
-type MetricsResponse struct {
-	BlockedRequests   map[string]float64 `json:"blockedRequests"`
-	ProcessedRequests map[string]float64 `json:"processedRequests"`
-	BlockRate         float64            `json:"blockRate"`
-	Error             string             `json:"error,omitempty"`
+func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
+	m := s.Manager
+	snap := m.Stats.Snapshot(15)
+	writeJSON(w, http.StatusOK, StatusResponse{
+		Status:    m.Status(),
+		Version:   info.VERSION_STRING,
+		BlockPage: m.Page.Status(),
+		Config:    viewOf(m.Config()),
+		Hosts:     m.Allow.Hosts(),
+		Allowlist: nonNil(m.Allow.Entries()),
+		Stats:     snap,
+	})
 }
 
-type HeadersResponse struct {
-	Headers map[string][]string `json:"headers"`
-}
-
-type ConfigStatusResponse struct {
-	Onboarding      bool     `json:"onboarding"`
-	BlockingEnabled bool     `json:"blockingEnabled"`
-	Message         string   `json:"message,omitempty"`
-	MissingFields   []string `json:"missingFields,omitempty"`
-}
-
-var runtimeConfigStatus = ConfigStatusResponse{
-	Onboarding:      false,
-	BlockingEnabled: true,
-}
-
-// API handlers
-func apiVersionHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
-	response := VersionInfo{
-		Version: info.VERSION_STRING,
-	}
-
-	// Check for latest version
-	latest, err := versionCheck()
+func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	out := UpdateInfo{}
+	rel, err := s.Manager.Updates.Latest(ctx)
 	if err != nil {
-		response.CheckError = err.Error()
-		response.IsLatest = false
+		out.CheckError = err.Error()
 	} else {
-		response.Latest = latest
-		response.IsLatest = (latest == info.VERSION_STRING)
-		if !response.IsLatest {
-			response.UpdateLink = fmt.Sprintf("https://github.com/AnthonyMichaelTDM/zoraxy_crowdsec_bouncer/releases/tag/%s", latest)
-		}
+		out.Latest, out.URL = rel.Tag, rel.URL
+		out.Newer = update.Newer(rel.Tag, info.VERSION_STRING)
 	}
-
-	json.NewEncoder(w).Encode(response)
+	writeJSON(w, http.StatusOK, map[string]any{"version": info.VERSION_STRING, "update": out})
 }
 
-func apiMetricsHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
+func (s *Server) handleConfigGet(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, viewOf(s.Manager.Config()))
+}
 
-	response := MetricsResponse{
-		BlockedRequests:   make(map[string]float64),
-		ProcessedRequests: make(map[string]float64),
-	}
-
-	// Get metrics from Prometheus
-	metricFamilies, err := prometheus.DefaultGatherer.Gather()
-	if err != nil {
-		response.Error = fmt.Sprintf("Failed to gather metrics: %s", err.Error())
-		json.NewEncoder(w).Encode(response)
+func (s *Server) handleConfigPost(w http.ResponseWriter, r *http.Request) {
+	var u ConfigUpdate
+	dec := json.NewDecoder(io.LimitReader(r.Body, maxBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&u); err != nil {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("invalid JSON: %w", err))
 		return
 	}
-
-	// Process metrics
-	for _, mf := range metricFamilies {
-		metricName := mf.GetName()
-
-		// Only process our bouncer metrics
-		if metricName != string(metrics.DROPPED_REQUESTS) && metricName != string(metrics.PROCESSED_REQUESTS) {
-			continue
-		}
-
-		for _, metric := range mf.GetMetric() {
-			var hostname string = "unknown"
-
-			// Extract hostname label
-			for _, label := range metric.GetLabel() {
-				if label.GetName() == "hostname" {
-					hostname = label.GetValue()
-					break
-				}
-			}
-
-			value := metric.GetGauge().GetValue()
-
-			if metricName == string(metrics.DROPPED_REQUESTS) {
-				response.BlockedRequests[hostname] = value
-			} else if metricName == string(metrics.PROCESSED_REQUESTS) {
-				response.ProcessedRequests[hostname] = value
-			}
-		}
+	next := u.Apply(s.Manager.Config())
+	if err := s.Manager.Apply(next); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
 	}
-
-	// Calculate block rate
-	totalBlocked := 0.0
-	totalProcessed := 0.0
-
-	for _, count := range response.BlockedRequests {
-		totalBlocked += count
-	}
-	for _, count := range response.ProcessedRequests {
-		totalProcessed += count
-	}
-
-	if totalProcessed > 0 {
-		response.BlockRate = (totalBlocked / totalProcessed) * 100
-	} else {
-		response.BlockRate = 0.0
-	}
-
-	json.NewEncoder(w).Encode(response)
+	s.Logger.Info("configuration updated from the UI")
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "config": viewOf(s.Manager.Config()), "status": s.Manager.Status()})
 }
 
-func apiHeadersHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
-	response := HeadersResponse{
-		Headers: make(map[string][]string),
-	}
-
-	// Copy all headers
-	for name, values := range r.Header {
-		response.Headers[name] = values
-	}
-
-	json.NewEncoder(w).Encode(response)
-}
-
-func apiConfigStatusHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(runtimeConfigStatus)
-}
-
-// Version checking with caching
-var (
-	versionCheckOnce   sync.Once
-	versionCheckResult struct {
-		LatestVersion string
-		err           error
-	}
-	versionCheckRateLimit = 24 * time.Hour // Check for updates at most once every 24 hours
-	versionCheckLastCheck = time.Time{}
-)
-
-func storeVersionCheckResult(latestVersion string, err error) {
-	versionCheckResult = struct {
-		LatestVersion string
-		err           error
-	}{
-		LatestVersion: latestVersion,
-		err:           err,
-	}
+func (s *Server) handleAllowAdd(w http.ResponseWriter, r *http.Request) {
+	entry, err := s.Manager.Allow.Add(r.URL.Query().Get("ip"))
 	if err != nil {
-		versionCheckLastCheck = time.Now()
+		writeErr(w, http.StatusBadRequest, err)
+		return
 	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "entry": entry})
 }
 
-// Uses the GitHub API to check the latest version of the plugin.
-// Returns both the latest version and the release page URL.
-func versionCheck() (string, error) {
-	const ENDPOINT = "https://api.github.com/repos/AnthonyMichaelTDM/zoraxy_crowdsec_bouncer/tags"
-	const HEADER_KEY = "Accept"
-	const HEADER_VALUE = "application/vnd.github.v3+json"
-
-	if time.Since(versionCheckLastCheck) < versionCheckRateLimit {
-		versionCheckOnce = sync.Once{} // Reset for next call
+func (s *Server) handleAllowRemove(w http.ResponseWriter, r *http.Request) {
+	removed, err := s.Manager.Allow.Remove(r.URL.Query().Get("ip"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
 	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "removed": removed})
+}
 
-	versionCheckOnce.Do(func() {
-		// build the request
-		req, err := http.NewRequest("GET", ENDPOINT, nil)
-		if err != nil {
-			storeVersionCheckResult("", fmt.Errorf("failed to create request: %w", err))
-			return
-		}
-		req.Header.Set(HEADER_KEY, HEADER_VALUE)
+func (s *Server) handleCheck(w http.ResponseWriter, r *http.Request) {
+	res := s.Manager.Check(r.URL.Query().Get("ip"))
+	if !res.Valid {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "not a valid IP address", "result": res})
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
 
-		// send the request
-		client := &http.Client{}
-		resp, err := client.Do(req)
-		if err != nil {
-			storeVersionCheckResult("", fmt.Errorf("failed to send request: %w", err))
-			return
-		}
-		defer resp.Body.Close()
-
-		if resp.StatusCode != http.StatusOK {
-			storeVersionCheckResult("", fmt.Errorf("unexpected status code: %d", resp.StatusCode))
-			return
-		}
-
-		// parse the response
-		type releaseInfo struct {
-			Name string `json:"name"`
-		}
-
-		var releases []releaseInfo
-		if err := json.NewDecoder(resp.Body).Decode(&releases); err != nil {
-			storeVersionCheckResult("", fmt.Errorf("failed to decode response: %w", err))
-			return
-		}
-		if len(releases) == 0 {
-			storeVersionCheckResult("", fmt.Errorf("no releases found"))
-			return
-		}
-
-		// get the latest version
-		latestRelease := releases[0].Name
-
-		// store the result
-		storeVersionCheckResult(latestRelease, nil)
+// handleBlockPage returns the page in use, or the built-in template with ?default=1, as JSON
+// so the UI can show it inline (the plugin frame cannot open pop-ups or download files).
+func (s *Server) handleBlockPage(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("default") == "1" {
+		writeJSON(w, http.StatusOK, map[string]any{"html": blockpage.Builtin, "name": blockpage.DefaultFile})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"info": s.Manager.Page.Status(),
+		"html": string(blockpage.Render(s.Manager.Page.Get(), blockpage.Values{
+			IP: "203.0.113.10", Host: "example.com", Scenario: "crowdsecurity/ssh-bf", Time: time.Now(),
+		})),
 	})
-
-	if versionCheckResult.err != nil {
-		versionCheckOnce = sync.Once{} // Reset for next call
-		return "", versionCheckResult.err
-	} else {
-		return versionCheckResult.LatestVersion, nil
-	}
 }
 
-// InitWebServer initializes the web server and serves the plugin UI.
-// Also sets up a shutdown handler for graceful shutdown.
-//
-// Runs everything on the default serve mux.
-func InitWebServer(logger *logrus.Logger, g *errgroup.Group, ctx context.Context, port int, configStatus ConfigStatusResponse) {
-	runtimeConfigStatus = configStatus
+// Handler builds the HTTP routes (without the embedded UI).
+func (s *Server) Handler(mux *http.ServeMux) {
+	p := info.UI_PATH + "api/"
+	mux.HandleFunc(p+"status", get(s.handleStatus))
+	mux.HandleFunc(p+"version", get(s.handleVersion))
+	mux.HandleFunc(p+"config", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			s.handleConfigPost(w, r)
+			return
+		}
+		get(s.handleConfigGet)(w, r)
+	})
+	mux.HandleFunc(p+"allow-add", post(s.handleAllowAdd))
+	mux.HandleFunc(p+"allow-remove", post(s.handleAllowRemove))
+	mux.HandleFunc(p+"check-ip", get(s.handleCheck))
+	mux.HandleFunc(p+"block-page", get(s.handleBlockPage))
+}
 
+// InitWebServer serves the plugin UI on 127.0.0.1:port and shuts it down with ctx.
+func InitWebServer(logger *logrus.Logger, g *errgroup.Group, ctx context.Context, port int, m *bouncer.Manager) *http.Server {
 	mux := http.DefaultServeMux
-
-	// webui and API
 	embedWebRouter := zoraxy_plugin.NewPluginEmbedUIRouter(info.PLUGIN_ID, &content, info.WEB_ROOT, info.UI_PATH)
 	embedWebRouter.AttachHandlerToMux(mux)
-
-	// Add API endpoints
-	mux.HandleFunc(info.UI_PATH+"api/version", apiVersionHandler)
-	mux.HandleFunc(info.UI_PATH+"api/metrics", apiMetricsHandler)
-	mux.HandleFunc(info.UI_PATH+"api/headers", apiHeadersHandler)
-	mux.HandleFunc(info.UI_PATH+"api/config-status", apiConfigStatusHandler)
+	(&Server{Logger: logger, Manager: m}).Handler(mux)
 
 	serverAddr := fmt.Sprintf("127.0.0.1:%d", port)
-	server := &http.Server{
-		Addr:    serverAddr,
-		Handler: mux,
-	}
+	server := &http.Server{Addr: serverAddr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 
 	g.Go(func() error {
 		fmt.Printf("Zoraxy Crowdsec Bouncer started at http://%s%s\n", serverAddr, info.UI_PATH)
-		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			return fmt.Errorf("web server failed: %w", err)
 		}
 		return nil
 	})
-	// Start a graceful shutdown handler
 	g.Go(func() error {
-		<-ctx.Done() // Wait for cancellation signal
+		<-ctx.Done()
 		return ShutdownWebServer(server, 30*time.Second)
 	})
+	return server
 }
 
 // ShutdownWebServer gracefully shuts down the web server with a timeout
 func ShutdownWebServer(server *http.Server, timeout time.Duration) error {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-
 	logrus.Info("Shutting down web server...")
 	if err := server.Shutdown(ctx); err != nil {
 		return fmt.Errorf("web server shutdown failed: %w", err)

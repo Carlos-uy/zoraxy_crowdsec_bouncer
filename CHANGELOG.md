@@ -1,5 +1,37 @@
 # Changelog
 
+## v1.3.0 (fork Carlos-uy)
+
+Security
+
+* The client address now comes from Zoraxy's resolved `client_ip` (Zoraxy 3.3.5+) or from forwarding headers sent by a *trusted* proxy only. Before, `X-Forwarded-For` / `CF-Connecting-IP` written by the visitor decided which address was checked, so a banned visitor could evade the ban. New settings `ip_source` and `trusted_proxies`.
+* IPv4 addresses presented as IPv6 (`::ffff:a.b.c.d`) now match IPv4 decisions.
+* `config.yaml` is written with mode `0600`, and the API key can come from `CROWDSEC_BOUNCER_API_KEY`.
+* The unauthenticated `/api/headers` endpoint was removed.
+
+Reliability
+
+* A decision without origin no longer panics the sniff handler (a panic meant the request was let through).
+* The sniff handler recovers from unexpected errors and lets the request through instead of failing.
+* Metrics no longer take an exclusive lock per request, host labels are capped (a client-chosen `Host` could grow memory without limit), and a key collision between origin and host was fixed.
+* The block page sets its headers before the status code (they were silently dropped), plus `no-store` and `nosniff`.
+* The update check was rewritten: it follows this fork's releases, has a timeout, no data races and a working rate limit.
+* A bad or incomplete configuration no longer stops the plugin (`Fatalf` removed); the UI shows the problem.
+
+Features
+
+* Allowlist of IPs, CIDR ranges and DDNS host names; private networks are never blocked unless `allow_private_ips: false`.
+* UI: connection status, last decisions update, recent blocks with scenario, top IPs, per-host counters, "Check an IP", full configuration editor applied without restart. Counters persist in `stats.json`.
+* Block page with `{{IP}}`, `{{HOST}}`, `{{SCENARIO}}`, `{{TIME}}` (`block.html` or `block_page_file`); `block_mode: deny` for Zoraxy 3.3.6+.
+* `origins` filter and TLS options for the CrowdSec Local API.
+* Custom plugin store files (`index.json`, `.introspect`, `.releaseurl`) and releases that are no longer marked pre-release, so `releases/latest` works.
+
+Maintenance
+
+* CI runs tests with `-race`, `govulncheck` and a pinned `staticcheck`; releases check the tag against the plugin version.
+* `docker-compose.yml` takes the Zoraxy version from `ZORAXY_VERSION`.
+* The vendored plugin library keeps its local hardening and gained `ClientIP` and `Deny` support (see `mod/zoraxy_plugin/README.md`).
+
 ## v1.2.4
 
 * chore(deps): bump github.com/sirupsen/logrus from 1.9.4 to 1.10.2 by @dependabot[bot] in https://github.com/AnthonyMichaelTDM/zoraxy_crowdsec_bouncer/pull/46
