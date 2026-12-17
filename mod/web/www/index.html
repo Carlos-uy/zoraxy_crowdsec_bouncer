@@ -15,44 +15,58 @@
 <script src="/script/darktheme.js"></script>
 <div class="ui container" id="app">
   <div class="ui basic segment">
-    <h1>Zoraxy CrowdSec Bouncer</h1>
-    <p>
-      Version <span id="version">…</span>
-      <span id="update-note"></span> ·
-      <a href="https://github.com/Carlos-uy/zoraxy_crowdsec_bouncer" target="_blank" rel="noopener">GitHub</a>
-    </p>
+    <div class="hero">
+      <div class="hero-icon">🛡️</div>
+      <div>
+        <h1>Zoraxy CrowdSec Bouncer</h1>
+        <p class="sub">
+          <span class="pill" id="version">…</span>
+          <span id="conn-pill" class="pill">…</span>
+          <span id="update-note"></span>
+          <a href="https://github.com/Carlos-uy/zoraxy_crowdsec_bouncer" target="_blank" rel="noopener">GitHub</a>
+        </p>
+      </div>
+    </div>
     <div id="banner"></div>
     <div id="msg" class="ui small message" style="display:none"></div>
   </div>
 
-  <h2>Status</h2>
-  <div class="ui four small statistics" id="cards"></div>
-  <table class="ui very basic collapsing table" id="status-table"></table>
+  <div class="cards" id="cards"></div>
 
-  <h2>Recent blocks</h2>
-  <p class="hint">Last 100 blocked requests (kept in <code>stats.json</code> across restarts).</p>
-  <div class="scroll-box"><table class="ui compact celled small table" id="recent">
-    <thead><tr><th>Time</th><th>IP</th><th>Host</th><th>Scenario</th><th>Origin</th></tr></thead><tbody></tbody>
-  </table></div>
+  <section class="panel">
+    <h2>Status</h2>
+    <dl class="kv" id="status-table"></dl>
+  </section>
 
-  <div class="ui two column stackable grid">
-    <div class="column">
+  <section class="panel">
+    <h2>Recent blocks</h2>
+    <p class="hint">Last 100 blocked requests (kept in <code>stats.json</code> across restarts).</p>
+    <div class="scroll-box"><table class="tbl" id="recent">
+      <thead><tr><th>Time</th><th>IP</th><th>Host</th><th>Scenario</th><th>Origin</th></tr></thead><tbody></tbody>
+    </table></div>
+  </section>
+
+  <div class="two-col">
+    <section class="panel">
       <h3>Top blocked IPs</h3>
-      <table class="ui compact small table" id="top"><thead><tr><th>IP</th><th>Blocks</th></tr></thead><tbody></tbody></table>
-    </div>
-    <div class="column">
+      <div class="table-wrap"><table class="tbl" id="top"><thead><tr><th>IP</th><th class="num">Blocks</th></tr></thead><tbody></tbody></table></div>
+    </section>
+    <section class="panel">
       <h3>By host</h3>
-      <table class="ui compact small table" id="hosts"><thead><tr><th>Host</th><th>Processed</th><th>Blocked</th></tr></thead><tbody></tbody></table>
-    </div>
+      <div class="table-wrap"><table class="tbl" id="hosts"><thead><tr><th>Host</th><th class="num">Processed</th><th class="num">Blocked</th></tr></thead><tbody></tbody></table></div>
+    </section>
   </div>
 
+  <section class="panel">
   <h2>Check an IP</h2>
   <div class="ui action input fluid">
     <input type="text" id="check-ip" placeholder="203.0.113.10">
     <button class="ui button" id="check-btn">Check</button>
   </div>
   <div id="check-result" class="result-box"></div>
+  </section>
 
+  <section class="panel">
   <h2>Allowlist</h2>
   <p class="hint">Addresses that are never blocked: an IP, a CIDR range or a DDNS host name (resolved every 5 minutes).
     Private, loopback and link-local addresses are already exempt unless <code>allow_private_ips</code> is off.</p>
@@ -60,8 +74,10 @@
     <input type="text" id="allow-input" placeholder="198.51.100.7, 198.51.100.0/24 or home.example.com">
     <button class="ui button" id="allow-add">Add</button>
   </div>
-  <table class="ui compact small table" id="allow-table"><thead><tr><th>Entry</th><th>Resolves to</th><th></th></tr></thead><tbody></tbody></table>
+  <div class="table-wrap"><table class="tbl" id="allow-table"><thead><tr><th>Entry</th><th>Resolves to</th><th class="act"></th></tr></thead><tbody></tbody></table></div>
+  </section>
 
+  <section class="panel">
   <h2>Configuration</h2>
   <p class="hint">Saved to <code>config.yaml</code> and applied immediately; the connection to CrowdSec restarts only if its settings change.</p>
   <form class="ui form" id="cfg-form" autocomplete="off">
@@ -101,7 +117,9 @@
     <br>
     <button type="submit" class="ui primary button" id="cfg-save">Save and apply</button>
   </form>
+  </section>
 
+  <section class="panel">
   <h2>Block page</h2>
   <p class="hint">Placeholders: <code>{{IP}}</code> <code>{{HOST}}</code> <code>{{SCENARIO}}</code> <code>{{TIME}}</code>.
     Put your own <code>block.html</code> next to the plugin binary (or set a file name above).</p>
@@ -112,6 +130,7 @@
     <iframe id="bp-frame" sandbox="" class="preview"></iframe>
     <textarea id="bp-src" class="source" readonly rows="10" style="display:none"></textarea>
   </div>
+  </section>
 </div>
 
 <script>
@@ -150,8 +169,8 @@ const ago = t => {
   return Math.round(s / 86400) + ' d ago';
 };
 
-function card(value, label) {
-  return '<div class="statistic"><div class="value">' + esc(value) + '</div><div class="label">' + esc(label) + '</div></div>';
+function card(value, label, tone) {
+  return '<div class="card ' + (tone || '') + '"><div class="value">' + esc(value) + '</div><div class="label">' + esc(label) + '</div></div>';
 }
 
 let formLoaded = false;
@@ -190,8 +209,11 @@ function render(s) {
 
   const st = s.stats || {};
   const rate = st.processed_total ? (100 * st.blocked_total / st.processed_total).toFixed(2) + ' %' : '0 %';
-  $('cards').innerHTML = card(fmt(s.decisions), 'Active decisions') + card(fmt(st.blocked_total), 'Blocked') +
-    card(fmt(st.processed_total), 'Processed') + card(rate, 'Block rate');
+  $('cards').innerHTML = card(fmt(s.decisions), 'Active decisions', 'blue') + card(fmt(st.blocked_total), 'Blocked', 'red') +
+    card(fmt(st.processed_total), 'Processed', 'green') + card(rate, 'Block rate', 'amber');
+  const cp = $('conn-pill');
+  const cstate = s.onboarding ? ['Not configured', 'warn'] : !s.running ? ['Stopped', 'bad'] : s.stale ? ['No recent answer', 'warn'] : ['Connected', 'ok'];
+  cp.textContent = cstate[0]; cp.className = 'pill ' + cstate[1];
   $('status-table').innerHTML = [
     ['CrowdSec connection', s.onboarding ? 'not configured' : (s.running ? (s.stale ? 'no recent answer' : 'running') : 'stopped')],
     ['Last decisions update', ago(s.lastUpdate)],
@@ -199,26 +221,26 @@ function render(s) {
     ['Client IP source', s.ipSource],
     ['Zoraxy version', s.zoraxyVersion || 'unknown'],
     ['Block page', s.blockPage ? (s.blockPage.source + (s.blockPage.path ? ' (' + s.blockPage.path + ')' : '')) : '-'],
-  ].map(r => '<tr><td><b>' + esc(r[0]) + '</b></td><td>' + esc(r[1]) + '</td></tr>').join('');
+  ].map(r => '<div><dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd></div>').join('');
 
   $('recent').tBodies[0].innerHTML = (st.recent || []).map(b =>
     '<tr><td>' + esc(new Date(b.time).toLocaleString()) + '</td><td>' + esc(b.ip) + '</td><td>' + esc(b.host) +
     '</td><td>' + esc(b.scenario || '-') + '</td><td>' + esc(b.origin || '-') + '</td></tr>').join('') ||
-    '<tr><td colspan="5">Nothing blocked yet.</td></tr>';
-  $('top').tBodies[0].innerHTML = (st.top_ips || []).map(t => '<tr><td>' + esc(t.ip) + '</td><td>' + fmt(t.count) + '</td></tr>').join('') ||
-    '<tr><td colspan="2">-</td></tr>';
+    '<tr><td colspan="5" class="empty">Nothing blocked yet 🎉</td></tr>';
+  $('top').tBodies[0].innerHTML = (st.top_ips || []).map(t => '<tr><td>' + esc(t.ip) + '</td><td class="num">' + fmt(t.count) + '</td></tr>').join('') ||
+    '<tr><td colspan="2" class="empty">No data yet</td></tr>';
   const hosts = Object.keys(st.processed || {}).sort((a, b) => st.processed[b] - st.processed[a]);
   $('hosts').tBodies[0].innerHTML = hosts.slice(0, 20).map(h =>
-    '<tr><td>' + esc(h) + '</td><td>' + fmt(st.processed[h]) + '</td><td>' + fmt((st.blocked || {})[h]) + '</td></tr>').join('') ||
-    '<tr><td colspan="3">-</td></tr>';
+    '<tr><td>' + esc(h) + '</td><td class="num">' + fmt(st.processed[h]) + '</td><td class="num">' + fmt((st.blocked || {})[h]) + '</td></tr>').join('') ||
+    '<tr><td colspan="3" class="empty">No data yet</td></tr>';
 
   const resolved = {};
   (s.allowHosts || []).forEach(h => { resolved[h.host] = h; });
   $('allow-table').tBodies[0].innerHTML = (s.allowlist || []).map(e => {
     const h = resolved[e];
     const info = h ? (h.error ? '<span class="err">' + esc(h.error) + '</span>' : esc((h.ips || []).join(', ')) + ' <span class="hint">(' + esc(ago(h.resolved)) + ')</span>') : '';
-    return '<tr><td>' + esc(e) + '</td><td>' + info + '</td><td><button class="ui mini button" data-rm="' + esc(e) + '">Remove</button></td></tr>';
-  }).join('') || '<tr><td colspan="3">Empty.</td></tr>';
+    return '<tr><td>' + esc(e) + '</td><td>' + info + '</td><td class="act"><button class="ui mini button" data-rm="' + esc(e) + '">Remove</button></td></tr>';
+  }).join('') || '<tr><td colspan="3" class="empty">The allowlist is empty.</td></tr>';
 
   $('bp-info').textContent = s.blockPage ? 'In use: ' + s.blockPage.source + (s.blockPage.path ? ' – ' + s.blockPage.path : '') : '';
   if (!formLoaded) { fillForm(s.config); formLoaded = true; }

@@ -1,11 +1,53 @@
-#app { padding: 1em 0 3em; }
-.hint { color: #888; font-size: .9em; }
-.err { color: #c0392b; }
-.scroll-box { max-height: 26em; overflow-y: auto; border: 1px solid rgba(128,128,128,.3); border-radius: 4px; }
-.scroll-box table { margin: 0 !important; border: none !important; }
-.scroll-box thead th { position: sticky; top: 0; z-index: 1; }
-.result-box { margin-top: .6em; min-height: 1.4em; }
-.preview { width: 100%; height: 22em; border: 1px solid rgba(128,128,128,.4); background: #fff; margin-top: .6em; }
-.source { width: 100%; font-family: monospace; margin-top: .6em; }
-#cards { margin: 1em 0; }
-details summary { cursor: pointer; margin-bottom: .4em; }
+/* Colours are derived from the surrounding theme (currentColor + translucent greys) so the page
+   looks right in both Zoraxy's light and dark mode. */
+#app { padding: 1.2em 0 3em; --line: rgba(128,128,128,.28); --soft: rgba(128,128,128,.09); --radius: 10px; }
+#app, #app * { box-sizing: border-box; }
+#app h1 { margin: 0; font-size: 1.7em; }
+#app h2 { font-size: 1.25em; margin: 0 0 .5em; }
+#app h3 { font-size: 1.05em; margin: 0 0 .5em; }
+.hint { opacity: .65; font-size: .9em; margin: 0 0 .8em; }
+.err { color: #e0584a; }
+code { overflow-wrap: anywhere; }
+
+.hero { display: flex; align-items: center; gap: 1em; margin-bottom: 1em; }
+.hero-icon { font-size: 2.4em; line-height: 1; }
+.sub { margin: .35em 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: .5em; opacity: .95; }
+.pill { display: inline-block; padding: .12em .7em; border-radius: 999px; border: 1px solid var(--line); background: var(--soft); font-size: .85em; }
+.pill.ok { background: rgba(46,160,67,.18); border-color: rgba(46,160,67,.55); }
+.pill.warn { background: rgba(210,153,34,.18); border-color: rgba(210,153,34,.6); }
+.pill.bad { background: rgba(224,88,74,.18); border-color: rgba(224,88,74,.6); }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 1em; margin: 0 0 1.4em; }
+.card { padding: 1em 1.2em; border: 1px solid var(--line); border-left-width: 4px; border-radius: var(--radius); background: var(--soft); min-width: 0; }
+.card .value { font-size: 1.9em; font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
+.card .label { text-transform: uppercase; letter-spacing: .06em; font-size: .75em; opacity: .7; margin-top: .25em; }
+.card.blue { border-left-color: #3b82f6; } .card.red { border-left-color: #ef4444; }
+.card.green { border-left-color: #22c55e; } .card.amber { border-left-color: #f59e0b; }
+
+.panel { border: 1px solid var(--line); border-radius: var(--radius); padding: 1.1em 1.3em; margin: 0 0 1.4em; background: var(--soft); min-width: 0; }
+.two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1.4em; }
+.two-col .panel { margin: 0 0 1.4em; }
+
+.kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .7em 1.4em; margin: 0; }
+.kv > div { min-width: 0; }
+.kv dt { opacity: .65; font-size: .8em; text-transform: uppercase; letter-spacing: .05em; }
+.kv dd { margin: .1em 0 0; font-weight: 600; overflow-wrap: anywhere; }
+
+.table-wrap, .scroll-box { border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; }
+.scroll-box { max-height: 26em; overflow-y: auto; }
+.tbl { width: 100%; border-collapse: collapse; font-size: .92em; }
+.tbl th, .tbl td { padding: .55em .9em; text-align: left; vertical-align: top; overflow-wrap: anywhere; word-break: break-word; border-bottom: 1px solid var(--line); }
+.tbl tbody tr:last-child td { border-bottom: none; }
+.tbl thead th { position: sticky; top: 0; z-index: 1; background: #26282c; color: #eee; font-size: .8em; text-transform: uppercase; letter-spacing: .05em; }
+.tbl tbody tr:hover { background: var(--soft); }
+.tbl .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tbl .act { width: 1%; white-space: nowrap; text-align: right; }
+.tbl .empty { text-align: center; opacity: .65; padding: 1.2em; }
+
+#app .ui.input input, #app .ui.form input, #app .ui.form select, #app .ui.form textarea { border-radius: 8px; }
+.result-box { margin-top: .8em; min-height: 1.4em; overflow-wrap: anywhere; }
+.preview { width: 100%; height: 22em; border: 1px solid var(--line); border-radius: 8px; background: #fff; margin-top: .8em; }
+.source { width: 100%; font-family: monospace; margin-top: .8em; border-radius: 8px; }
+details summary { cursor: pointer; margin: .4em 0; opacity: .85; }
+#banner .message { border-radius: var(--radius); overflow-wrap: anywhere; }
+#msg { border-radius: var(--radius); }

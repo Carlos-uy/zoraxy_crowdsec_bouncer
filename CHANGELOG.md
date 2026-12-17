@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.3.1 (fork Carlos-uy)
+
+* UI: redesigned with theme-aware cards and panels (readable in Zoraxy's light and dark mode), a connection pill in the header, and tables whose long values (hosts, scenarios, IPs) wrap instead of being cut at the edges.
+
 ## v1.3.0 (fork Carlos-uy)
 
 Security
