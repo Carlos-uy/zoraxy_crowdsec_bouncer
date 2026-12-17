@@ -4,6 +4,7 @@ package decisions
 
 import (
 	"net/netip"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -251,4 +252,82 @@ func decisionMatchSpecificity(decision *models.Decision, ip netip.Addr) (int, bo
 	default:
 		return 0, false
 	}
+}
+
+// Count is one row of a breakdown.
+type Count struct {
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}
+
+// Breakdown summarises the active ban decisions.
+type Breakdown struct {
+	Total     int     `json:"total"`
+	IPs       int     `json:"ips"`    // single addresses
+	Ranges    int     `json:"ranges"` // CIDR ranges
+	IPv6      int     `json:"ipv6"`
+	Origins   []Count `json:"origins"`
+	Scenarios []Count `json:"scenarios"` // most frequent first, at most MaxScenarios
+	// OtherScenarios counts decisions whose scenario is not in Scenarios.
+	OtherScenarios int `json:"otherScenarios"`
+}
+
+// MaxScenarios caps the scenario rows returned by Breakdown.
+const MaxScenarios = 12
+
+// Breakdown counts the cached ban decisions by origin and scenario.
+func (c *Cache) Breakdown() Breakdown {
+	origins := map[string]int{}
+	scenarios := map[string]int{}
+	var b Breakdown
+
+	c.mu.RLock()
+	for _, d := range c.decisions {
+		b.Total++
+		if prefix, ok := prefixFromDecision(d); ok {
+			if prefix.Addr().Is6() && !prefix.Addr().Is4In6() {
+				b.IPv6++
+			}
+			if prefix.IsSingleIP() {
+				b.IPs++
+			} else {
+				b.Ranges++
+			}
+		}
+		origins[label(d.Origin)]++
+		scenarios[label(d.Scenario)]++
+	}
+	c.mu.RUnlock()
+
+	b.Origins = sorted(origins)
+	all := sorted(scenarios)
+	if len(all) > MaxScenarios {
+		for _, o := range all[MaxScenarios:] {
+			b.OtherScenarios += o.Count
+		}
+		all = all[:MaxScenarios]
+	}
+	b.Scenarios = all
+	return b
+}
+
+func label(s *string) string {
+	if s == nil || strings.TrimSpace(*s) == "" {
+		return "unknown"
+	}
+	return *s
+}
+
+func sorted(m map[string]int) []Count {
+	out := make([]Count, 0, len(m))
+	for k, v := range m {
+		out = append(out, Count{Name: k, Count: v})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Count != out[j].Count {
+			return out[i].Count > out[j].Count
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out
 }

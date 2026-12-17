@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.3.2 (fork Carlos-uy)
+
+* UI: "Active decisions" panel with the bans broken down by origin (CAPI, cscli, lists…) and by scenario, and how many are single addresses, ranges or IPv6.
+* Connection diagnosis: every 30 s (and right after saving the configuration) the plugin asks the Local API whether it is reachable and accepts the API key, and the UI explains the failure (unreachable, TLS problem, key refused, wrong URL) instead of only "no recent answer".
+
 ## v1.3.1 (fork Carlos-uy)
 
 * UI: redesigned with theme-aware cards and panels (readable in Zoraxy's light and dark mode), a connection pill in the header, and tables whose long values (hosts, scenarios, IPs) wrap instead of being cut at the edges.

@@ -39,6 +39,15 @@
   </section>
 
   <section class="panel">
+    <h2>Active decisions</h2>
+    <p class="hint" id="bd-summary"></p>
+    <div class="two-col inner">
+      <div><h3>By origin</h3><div id="bd-origins" class="bars"></div></div>
+      <div><h3>By scenario</h3><div id="bd-scenarios" class="bars"></div></div>
+    </div>
+  </section>
+
+  <section class="panel">
     <h2>Recent blocks</h2>
     <p class="hint">Last 100 blocked requests (kept in <code>stats.json</code> across restarts).</p>
     <div class="scroll-box"><table class="tbl" id="recent">
@@ -173,6 +182,16 @@ function card(value, label, tone) {
   return '<div class="card ' + (tone || '') + '"><div class="value">' + esc(value) + '</div><div class="label">' + esc(label) + '</div></div>';
 }
 
+function bars(list, other) {
+  list = list.slice();
+  if (other) list.push({ name: 'other scenarios', count: other });
+  if (!list.length) return '<div class="hint">No data yet</div>';
+  const max = Math.max.apply(null, list.map(x => x.count));
+  return list.map(x => '<div class="bar"><div class="bar-top"><span class="bar-name" title="' + esc(x.name) + '">' + esc(x.name) +
+    '</span><span class="bar-n">' + fmt(x.count) + '</span></div><div class="bar-track"><div class="bar-fill" style="width:' +
+    Math.max(2, Math.round(100 * x.count / max)) + '%"></div></div></div>').join('');
+}
+
 let formLoaded = false;
 function fillForm(c) {
   for (const k of ['agent_url','stream_update_frequency','log_level','block_mode','ip_source','block_page_file','lapi_ca_cert_path','lapi_cert_path','lapi_key_path'])
@@ -205,7 +224,19 @@ function render(s) {
       ') does not support it, so the block page (capture) is used.</div>';
   if (s.blockPage && s.blockPage.error)
     banner += '<div class="ui warning message">Block page: ' + esc(s.blockPage.error) + ' (built-in page used)</div>';
+  const d = s.diagnosis;
+  if (d && !d.ok && !s.onboarding) {
+    // The diagnosis explains why; the generic "no recent answer" warning would only repeat it.
+    banner = banner.replace(/<div class="ui warning message"><b>No recent answer[\s\S]*?<\/div>/, '');
+    banner += '<div class="ui negative message"><b>CrowdSec connection:</b> ' + esc(d.message) + '</div>';
+  }
   $('banner').innerHTML = banner;
+
+  const bd = s.breakdown || {};
+  $('bd-summary').textContent = fmt(bd.total) + ' bans: ' + fmt(bd.ips) + ' single addresses, ' + fmt(bd.ranges) +
+    ' ranges (' + fmt(bd.ipv6) + ' IPv6). Country information is not provided by CrowdSec to bouncers.';
+  $('bd-origins').innerHTML = bars(bd.origins || [], 0);
+  $('bd-scenarios').innerHTML = bars(bd.scenarios || [], bd.otherScenarios || 0);
 
   const st = s.stats || {};
   const rate = st.processed_total ? (100 * st.blocked_total / st.processed_total).toFixed(2) + ' %' : '0 %';
@@ -217,6 +248,7 @@ function render(s) {
   $('status-table').innerHTML = [
     ['CrowdSec connection', s.onboarding ? 'not configured' : (s.running ? (s.stale ? 'no recent answer' : 'running') : 'stopped')],
     ['Last decisions update', ago(s.lastUpdate)],
+    ['CrowdSec answer time', d ? (d.ok ? d.latencyMs + ' ms' : 'failing') : '-'],
     ['Block mode in use', s.blockMode],
     ['Client IP source', s.ipSource],
     ['Zoraxy version', s.zoraxyVersion || 'unknown'],

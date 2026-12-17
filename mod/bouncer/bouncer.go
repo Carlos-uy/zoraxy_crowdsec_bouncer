@@ -55,6 +55,8 @@ type Manager struct {
 	resolver atomic.Pointer[clientip.Resolver]
 	cache    atomic.Pointer[decisions.Cache]
 	state    atomic.Pointer[state]
+	diag     atomic.Pointer[Diagnosis]
+	probeNow chan struct{} // asks the probe loop to run again (after a configuration change)
 
 	mu      sync.Mutex // serialises Apply and the connection restarts
 	ctx     context.Context
@@ -70,7 +72,7 @@ type state struct {
 
 // New builds the Manager. Nothing is started until Start.
 func New(o Options) (*Manager, error) {
-	m := &Manager{logger: o.Logger, dataDir: o.DataDir, zoraxy: o.ZoraxyVersion, started: time.Now()}
+	m := &Manager{logger: o.Logger, dataDir: o.DataDir, zoraxy: o.ZoraxyVersion, started: time.Now(), probeNow: make(chan struct{}, 1)}
 	logf := func(format string, args ...any) { o.Logger.Infof(format, args...) }
 
 	m.Stats = stats.Open(filepath.Join(o.DataDir, "stats.json"), logf)
@@ -154,6 +156,7 @@ func (m *Manager) Start(ctx context.Context) {
 	m.ctx = ctx
 	go m.Stats.Run(ctx)
 	go m.Allow.Run(ctx)
+	go m.probeLoop(ctx)
 	if m.state.Load().Error == "" {
 		m.connectLocked(m.Config())
 	}
@@ -176,6 +179,10 @@ func (m *Manager) Apply(next *config.PluginConfig) error {
 	}
 	prev := m.Config()
 	m.install(next)
+	select {
+	case m.probeNow <- struct{}{}:
+	default:
+	}
 	if m.ctx == nil {
 		return nil // not started yet
 	}
@@ -266,18 +273,20 @@ func (m *Manager) connectLocked(cfg *config.PluginConfig) {
 
 // Status is a snapshot of the state, safe to show in the UI (no secrets).
 type Status struct {
-	Onboarding    bool      `json:"onboarding"`
-	MissingFields []string  `json:"missingFields,omitempty"`
-	Running       bool      `json:"running"`
-	Error         string    `json:"error,omitempty"`
-	Decisions     int       `json:"decisions"`
-	LastUpdate    time.Time `json:"lastUpdate"`
-	Stale         bool      `json:"stale"`
-	ZoraxyVersion string    `json:"zoraxyVersion,omitempty"`
-	BlockMode     string    `json:"blockMode"` // the mode in use
-	DenyPossible  bool      `json:"denySupported"`
-	IPSource      string    `json:"ipSource"`
-	Uptime        int64     `json:"uptimeSeconds"`
+	Onboarding    bool                `json:"onboarding"`
+	MissingFields []string            `json:"missingFields,omitempty"`
+	Running       bool                `json:"running"`
+	Error         string              `json:"error,omitempty"`
+	Decisions     int                 `json:"decisions"`
+	LastUpdate    time.Time           `json:"lastUpdate"`
+	Stale         bool                `json:"stale"`
+	ZoraxyVersion string              `json:"zoraxyVersion,omitempty"`
+	BlockMode     string              `json:"blockMode"` // the mode in use
+	DenyPossible  bool                `json:"denySupported"`
+	IPSource      string              `json:"ipSource"`
+	Uptime        int64               `json:"uptimeSeconds"`
+	Breakdown     decisions.Breakdown `json:"breakdown"`
+	Diagnosis     *Diagnosis          `json:"diagnosis,omitempty"`
 }
 
 // Status reports the current state.
@@ -289,6 +298,7 @@ func (m *Manager) Status() Status {
 		Running: st.Running, Error: st.Error, Decisions: cache.Len(), LastUpdate: cache.LastUpdate(),
 		ZoraxyVersion: m.zoraxy, BlockMode: m.EffectiveBlockMode(), DenyPossible: m.DenySupported(),
 		IPSource: string(m.Resolver().Mode()), Uptime: int64(time.Since(m.started).Seconds()),
+		Breakdown: cache.Breakdown(), Diagnosis: m.Diagnosis(),
 	}
 	if missing := cfg.MissingRequiredFields(); len(missing) > 0 {
 		s.Onboarding, s.MissingFields = true, missing
@@ -341,7 +351,7 @@ func (m *Manager) Check(raw string) CheckResult {
 		res.Banned = true
 		res.Decision, res.Scenario, res.Origin = deref(d.Value), deref(d.Scenario), deref(d.Origin)
 	}
-	res.WouldBlock = res.Banned && res.Exempt == "" && m.Status().Running
+	res.WouldBlock = res.Banned && res.Exempt == "" && m.state.Load().Running
 	return res
 }
 
