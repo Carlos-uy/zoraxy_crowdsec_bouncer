@@ -27,6 +27,7 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: 'go.mod'
+          check-latest: true # newest patch release of the Go version in go.mod, for the stdlib fixes
 
       - name: Install dependencies
         run: go mod download
