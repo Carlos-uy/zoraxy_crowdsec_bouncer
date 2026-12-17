@@ -78,3 +78,8 @@ details summary { cursor: pointer; margin: .4em 0; opacity: .85; }
   .tbl th, .tbl td { padding: .5em .7em; }
   .preview { height: 16em; }
 }
+
+/* Buttons that wrap onto a second line must not touch: Semantic only gives them a right margin. */
+.btn-row { display: flex; flex-wrap: wrap; gap: .6em; }
+.btn-row .ui.button { margin: 0; }
+#app .ui.action.input .button { margin: 0; }

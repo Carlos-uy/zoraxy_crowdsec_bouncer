@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.3.4 (fork Carlos-uy)
+
+* UI: the two block page buttons no longer touch each other when they wrap onto two lines on a phone (they sit in a row with a gap).
+
 ## v1.3.3 (fork Carlos-uy)
 
 * UI on narrow screens (phones): tables keep a readable minimum width and their box scrolls sideways, instead of squeezing every column until the text broke letter by letter; two-column areas stack, the cards go two per row, and the empty-table messages stay visible.

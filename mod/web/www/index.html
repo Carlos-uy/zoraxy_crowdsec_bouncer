@@ -133,8 +133,10 @@
   <p class="hint">Placeholders: <code>{{IP}}</code> <code>{{HOST}}</code> <code>{{SCENARIO}}</code> <code>{{TIME}}</code>.
     Put your own <code>block.html</code> next to the plugin binary (or set a file name above).</p>
   <p id="bp-info"></p>
-  <button class="ui small button" id="bp-current">Preview page in use</button>
-  <button class="ui small button" id="bp-default">Show default template</button>
+  <div class="btn-row">
+    <button type="button" class="ui small button" id="bp-current">Preview page in use</button>
+    <button type="button" class="ui small button" id="bp-default">Show default template</button>
+  </div>
   <div id="bp-out" style="display:none">
     <iframe id="bp-frame" sandbox="" class="preview"></iframe>
     <textarea id="bp-src" class="source" readonly rows="10" style="display:none"></textarea>
