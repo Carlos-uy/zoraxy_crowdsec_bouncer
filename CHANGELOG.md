@@ -50,79 +50,79 @@ Maintenance
 * `docker-compose.yml` takes the Zoraxy version from `ZORAXY_VERSION`.
 * The vendored plugin library keeps its local hardening and gained `ClientIP` and `Deny` support (see `mod/zoraxy_plugin/README.md`).
 
-## v1.2.4
+## v1.2.4 (before the fork)
 
-* chore(deps): bump github.com/sirupsen/logrus from 1.9.4 to 1.10.2 by @dependabot[bot] in https://github.com/AnthonyMichaelTDM/zoraxy_crowdsec_bouncer/pull/46
-* fix(realip): prefer CF-Connecting-IP over X-Real-IP when behind Cloudflare by @BillyOne971 in https://github.com/AnthonyMichaelTDM/zoraxy_crowdsec_bouncer/pull/54
-* fix: index CrowdSec decisions to avoid scanning the blocklist per request by @Joonas12334 in https://github.com/AnthonyMichaelTDM/zoraxy_crowdsec_bouncer/pull/50
-* perf: replace prefix map with an incrementally updated prefix trie by @AnthonyMichaelTDM in https://github.com/AnthonyMichaelTDM/zoraxy_crowdsec_bouncer/pull/55
+* chore(deps): bump github.com/sirupsen/logrus from 1.9.4 to 1.10.2
+* fix(realip): prefer CF-Connecting-IP over X-Real-IP when behind Cloudflare
+* fix: index CrowdSec decisions to avoid scanning the blocklist per request
+* perf: replace prefix map with an incrementally updated prefix trie
 
-## v1.2.3
+## v1.2.3 (before the fork)
 
-- Add pre-commit hooks and .introspect validation by @AnthonyMichaelTDM in #39.
-- Updated local test environment documentation by @AnthonyMichaelTDM in #38.
-- Add requisite files for adding the plugin to the Zoraxy plugin store by @AnthonyMichaelTDM in #38.
-- Compile the plugin for all supported platforms and architectures in the release workflow, and upload the binaries as release artifacts by @AnthonyMichaelTDM in #38.
+- Add pre-commit hooks and .introspect validation.
+- Updated local test environment documentation.
+- Add requisite files for adding the plugin to the Zoraxy plugin store.
+- Compile the plugin for all supported platforms and architectures in the release workflow, and upload the binaries as release artifacts.
 
-## v1.2.2
+## v1.2.2 (before the fork)
 
-- Updated dependencies to address security vulnerabilities by @AnthonyMichaelTDM in #37.
-- Updated the bouncer's user agent to match the CrowdSec Local API's expected format by @paddy73-ch in #36.
-- Replaced per-request CrowdSec Local API queries with the CrowdSec decision stream by @paddy73-ch in #35.
-- Added a concurrent in-memory cache for active IP and CIDR ban decisions by @paddy73-ch in #35.
-- Added configurable stream update frequency, defaulting to 10 seconds by @paddy73-ch in #35.
-- Retained the last known decision cache during temporary Local API update failures by @paddy73-ch in #35.
+- Updated dependencies to address security vulnerabilities.
+- Updated the bouncer's user agent to match the CrowdSec Local API's expected format.
+- Replaced per-request CrowdSec Local API queries with the CrowdSec decision stream.
+- Added a concurrent in-memory cache for active IP and CIDR ban decisions.
+- Added configurable stream update frequency, defaulting to 10 seconds.
+- Retained the last known decision cache during temporary Local API update failures.
 
-## v1.2.1
+## v1.2.1 (before the fork)
 
-- Reworked the embedded web UI into a dedicated web module with an API-backed server by @AnthonyMichaelTDM in #11.
-- Added a standalone development web server tool for UI work by @AnthonyMichaelTDM in #11.
-- Improved shutdown behavior and refactored plugin configuration, dynamic capture, and signal handling into separate modules by @AnthonyMichaelTDM in #11.
-- Updated the UI styling and fixed the font mismatch between the plugin and the Zoraxy dashboard by @AnthonyMichaelTDM in #13.
-- Added CI workflow improvements, including linting, concurrency controls, and explicit permissions by @AnthonyMichaelTDM in #16.
-- Updated documentation and dependency versions by @dependabot[bot] in #14.
+- Reworked the embedded web UI into a dedicated web module with an API-backed server.
+- Added a standalone development web server tool for UI work.
+- Improved shutdown behavior and refactored plugin configuration, dynamic capture, and signal handling into separate modules.
+- Updated the UI styling and fixed the font mismatch between the plugin and the Zoraxy dashboard.
+- Added CI workflow improvements, including linting, concurrency controls, and explicit permissions.
+- Updated documentation and dependency versions.
 
-## v1.2.0
+## v1.2.0 (before the fork)
 
-- Added a basic metrics dashboard and theme-aware web UI by @AnthonyMichaelTDM in #5.
-- Added a version check with rate limiting by @AnthonyMichaelTDM in #10.
-- Fixed origin label handling in the web UI by @AnthonyMichaelTDM in #6.
-- Improved the web UI theme integration with the Zoraxy dashboard by @AnthonyMichaelTDM in #6.
-- Expanded the README and Web UI documentation by @AnthonyMichaelTDM in #9.
+- Added a basic metrics dashboard and theme-aware web UI.
+- Added a version check with rate limiting.
+- Fixed origin label handling in the web UI.
+- Improved the web UI theme integration with the Zoraxy dashboard.
+- Expanded the README and Web UI documentation.
 
-## v1.1.1
+## v1.1.1 (before the fork)
 
-- Improved the web UI and added update-check support by @AnthonyMichaelTDM in #4.
-- Reduced log verbosity for unknown metrics by @AnthonyMichaelTDM in #3.
+- Improved the web UI and added update-check support.
+- Reduced log verbosity for unknown metrics.
 
-## v1.1.0
+## v1.1.0 (before the fork)
 
-- Updated release documentation and README details for the 1.1 series by @AnthonyMichaelTDM.
+- Updated release documentation and README details for the 1.1 series.
 
-## v1.0.5
+## v1.0.5 (before the fork)
 
-- Added metrics handling and Prometheus integration by @AnthonyMichaelTDM in #1.
-- Added structured logging and improved debug-mode behavior by @AnthonyMichaelTDM in #1.
-- Integrated metrics support into dynamic capture endpoints by @AnthonyMichaelTDM in #1.
-- Updated installation and configuration documentation by @AnthonyMichaelTDM in #1.
+- Added metrics handling and Prometheus integration.
+- Added structured logging and improved debug-mode behavior.
+- Integrated metrics support into dynamic capture endpoints.
+- Updated installation and configuration documentation.
 
-## v1.0.4
+## v1.0.4 (before the fork)
 
-- Improved client IP extraction logic for forwarded request headers by @AnthonyMichaelTDM.
-- Reduced logging noise in normal operation by @AnthonyMichaelTDM.
+- Improved client IP extraction logic for forwarded request headers.
+- Reduced logging noise in normal operation.
 
-## v1.0.3
+## v1.0.3 (before the fork)
 
-- Improved IP extraction fallback behavior for X-Forwarded-For headers by @AnthonyMichaelTDM.
+- Improved IP extraction fallback behavior for X-Forwarded-For headers.
 
-## v1.0.2
+## v1.0.2 (before the fork)
 
-- Further improved real IP detection and error handling for forwarded requests by @AnthonyMichaelTDM.
+- Further improved real IP detection and error handling for forwarded requests.
 
-## v1.0.1
+## v1.0.1 (before the fork)
 
-- Fixed startup ordering so the configuration is loaded before serving introspection endpoints by @AnthonyMichaelTDM.
+- Fixed startup ordering so the configuration is loaded before serving introspection endpoints.
 
-## v1.0.0
+## v1.0.0 (before the fork)
 
-- Initial public release of the CrowdSec bouncer plugin with installation guidance, configuration support, and core blocking functionality by @AnthonyMichaelTDM.
+- Initial public release of the CrowdSec bouncer plugin with installation guidance, configuration support, and core blocking functionality.
