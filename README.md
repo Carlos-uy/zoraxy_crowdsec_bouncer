@@ -181,6 +181,16 @@ because it holds the API key). The release also ships a commented sample `config
 
 `config.yaml`, `stats.json` (counters, last 100 blocks, top IPs), `allowlist.json`, and your optional `block.html`.
 
+### Example block page
+
+[`examples/block.html`](examples/block.html) is a ready-to-use custom page: an interactive particle background that reacts to mouse and touch, a small padlock that gets locked with a key, a message explaining that the block lasts as long as the security system decides (and can be permanent), and the details of the request (`{{IP}}`, `{{HOST}}`, `{{SCENARIO}}`, `{{TIME}}`). It is a single self-contained file (about 77 KB, no external requests), so it also works for visitors who are blocked.
+
+![Example block page](assets/blockpage-example.png)
+
+To use it, copy it next to the plugin binary as `block.html` (or point `block_page_file` to it). The embedded logo is the same icon this repository already ships as `icon.png`; swap the `<img>` for your own logo if you prefer.
+
+> CrowdSec and its logo belong to CrowdSec. This project is an independent community plugin and is not affiliated with or endorsed by CrowdSec.
+
 ## Web UI
 
 The web UI is available from the Zoraxy web interface in the "Plugins" section. It matches the theme of Zoraxy (dark or light) and checks periodically whether a new version is available, telling you when there is one.
