@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.3.6 (fork Carlos-uy)
+
+* UI: removed the **Blocked (active)** card added in v1.3.5. It was calculated from the plugin's own recent blocks and could not match what CrowdSec shows (CrowdSec does not tell bouncers about other components' blocks), so it gave a misleading reading. The other cards and their names are unchanged.
+
 ## v1.3.5 (fork Carlos-uy)
 
 * UI: new card **Blocked (active)**: the distinct IPs blocked in the last 24 hours (among the last 100 recent blocks) whose ban is still active in CrowdSec. It goes down when a ban is removed, unlike the cumulative counter. The old **Blocked** card is now called **Blocked count**.

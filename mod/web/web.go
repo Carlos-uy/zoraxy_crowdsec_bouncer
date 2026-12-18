@@ -15,10 +15,8 @@ import (
 	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/bouncer"
 	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/config"
 	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/info"
-	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/stats"
 	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/update"
 	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/zoraxy_plugin"
-	"github.com/crowdsecurity/crowdsec/pkg/models"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/sync/errgroup"
 )
@@ -171,17 +169,14 @@ func get(h http.HandlerFunc) http.HandlerFunc {
 // StatusResponse is what /api/status returns.
 type StatusResponse struct {
 	bouncer.Status
-	Version   string         `json:"version"`
-	BlockPage blockpage.Info `json:"blockPage"`
-	Config    ConfigView     `json:"config"`
-	Hosts     any            `json:"allowHosts"`
-	Allowlist []string       `json:"allowlist"`
-	Stats     any            `json:"stats"`
-	// ActiveBlocked is how many distinct IPs blocked in the last 24 hours (among the recent
-	// blocks kept) still have an active ban in CrowdSec right now.
-	ActiveBlocked int               `json:"activeBlocked"`
-	Update        *UpdateInfo       `json:"update,omitempty"`
-	Extra         map[string]string `json:"extra,omitempty"`
+	Version   string            `json:"version"`
+	BlockPage blockpage.Info    `json:"blockPage"`
+	Config    ConfigView        `json:"config"`
+	Hosts     any               `json:"allowHosts"`
+	Allowlist []string          `json:"allowlist"`
+	Stats     any               `json:"stats"`
+	Update    *UpdateInfo       `json:"update,omitempty"`
+	Extra     map[string]string `json:"extra,omitempty"`
 }
 
 // UpdateInfo is the result of the (cached) version check.
@@ -196,33 +191,14 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	m := s.Manager
 	snap := m.Stats.Snapshot(15)
 	writeJSON(w, http.StatusOK, StatusResponse{
-		Status:        m.Status(),
-		Version:       info.VERSION_STRING,
-		BlockPage:     m.Page.Status(),
-		Config:        viewOf(m.Config()),
-		Hosts:         m.Allow.Hosts(),
-		Allowlist:     nonNil(m.Allow.Entries()),
-		Stats:         snap,
-		ActiveBlocked: activeBlocked(snap.Recent, m.Cache().GetBan, time.Now()),
+		Status:    m.Status(),
+		Version:   info.VERSION_STRING,
+		BlockPage: m.Page.Status(),
+		Config:    viewOf(m.Config()),
+		Hosts:     m.Allow.Hosts(),
+		Allowlist: nonNil(m.Allow.Entries()),
+		Stats:     snap,
 	})
-}
-
-// activeBlocked counts the distinct IPs blocked within the last 24 hours whose ban is still
-// active according to lookup (the decision cache).
-func activeBlocked(recent []stats.Block, lookup func(string) *models.Decision, now time.Time) int {
-	seen := make(map[string]struct{})
-	for _, b := range recent {
-		if now.Sub(b.Time) > 24*time.Hour {
-			continue
-		}
-		if _, ok := seen[b.IP]; ok {
-			continue
-		}
-		if lookup(b.IP) != nil {
-			seen[b.IP] = struct{}{}
-		}
-	}
-	return len(seen)
 }
 
 func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {

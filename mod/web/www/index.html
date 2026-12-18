@@ -242,8 +242,7 @@ function render(s) {
 
   const st = s.stats || {};
   const rate = st.processed_total ? (100 * st.blocked_total / st.processed_total).toFixed(2) + ' %' : '0 %';
-  $('cards').innerHTML = card(fmt(s.decisions), 'Active decisions', 'blue') + card(fmt(s.activeBlocked), 'Blocked (active)', 'purple') +
-    card(fmt(st.blocked_total), 'Blocked count', 'red') + card(fmt(st.processed_total), 'Processed', 'green') + card(rate, 'Block rate', 'amber');
+  $('cards').innerHTML = card(fmt(s.decisions), 'Active decisions', 'blue') + card(fmt(st.blocked_total), 'Blocked count', 'red') + card(fmt(st.processed_total), 'Processed', 'green') + card(rate, 'Block rate', 'amber');
   const cp = $('conn-pill');
   const cstate = s.onboarding ? ['Not configured', 'warn'] : !s.running ? ['Stopped', 'bad'] : s.stale ? ['No recent answer', 'warn'] : ['Connected', 'ok'];
   cp.textContent = cstate[0]; cp.className = 'pill ' + cstate[1];
