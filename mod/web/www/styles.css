@@ -22,7 +22,7 @@ code { overflow-wrap: anywhere; }
 .card .value { font-size: 1.9em; font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
 .card .label { text-transform: uppercase; letter-spacing: .06em; font-size: .75em; opacity: .7; margin-top: .25em; }
 .card.blue { border-left-color: #3b82f6; } .card.red { border-left-color: #ef4444; }
-.card.green { border-left-color: #22c55e; } .card.amber { border-left-color: #f59e0b; }
+.card.green { border-left-color: #22c55e; } .card.amber { border-left-color: #f59e0b; } .card.purple { border-left-color: #8b5cf6; }
 
 .panel { border: 1px solid var(--line); border-radius: var(--radius); padding: 1.1em 1.3em; margin: 0 0 1.4em; background: var(--soft); min-width: 0; }
 .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1.4em; }

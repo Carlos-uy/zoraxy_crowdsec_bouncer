@@ -7,9 +7,11 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/bouncer"
 	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/config"
+	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/stats"
 	"github.com/crowdsecurity/crowdsec/pkg/models"
 	"github.com/sirupsen/logrus"
 )
@@ -164,3 +166,23 @@ func TestBlockPageEndpoint(t *testing.T) {
 }
 
 func ptr(s string) *string { return &s }
+
+func TestActiveBlocked(t *testing.T) {
+	now := time.Now()
+	active := map[string]bool{"198.51.100.1": true, "198.51.100.2": true}
+	lookup := func(ip string) *models.Decision {
+		if active[ip] {
+			return &models.Decision{}
+		}
+		return nil
+	}
+	recent := []stats.Block{
+		{Time: now.Add(-time.Hour), IP: "198.51.100.1"},
+		{Time: now.Add(-2 * time.Hour), IP: "198.51.100.1"},  // same IP, counted once
+		{Time: now.Add(-3 * time.Hour), IP: "198.51.100.9"},  // ban already removed
+		{Time: now.Add(-30 * time.Hour), IP: "198.51.100.2"}, // older than 24 h
+	}
+	if got := activeBlocked(recent, lookup, now); got != 1 {
+		t.Fatalf("activeBlocked = %d, want 1", got)
+	}
+}

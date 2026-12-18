@@ -19,6 +19,7 @@ CrowdSec integration for the [Zoraxy](https://zoraxy.aroz.org/) reverse proxy: e
 
 **Everything in the UI**
 
+- Five summary cards: active decisions, **Blocked (active)**, **Blocked count**, processed requests and block rate (see [Summary cards](#summary-cards)).
 - Connection status with a **diagnosis** (unreachable, TLS problem, key refused, wrong URL) and CrowdSec answer time.
 - **Active decisions** broken down by origin (CAPI, cscli, lists…) and by scenario, and how many are single addresses, ranges or IPv6.
 - Recent blocks (IP, host, scenario, origin), top blocked IPs, per-host counters; all of it **persists across restarts**.
@@ -101,14 +102,14 @@ Then, copy the link to the latest binary from the [releases page](https://github
 ```bash
 cd /opt/zoraxy/plugins/zoraxycrowdsecbouncer
 # wget <LINK_TO_LATEST_BINARY>
-wget https://github.com/Carlos-uy/zoraxy_crowdsec_bouncer/releases/download/v1.3.4/zoraxycrowdsecbouncer_linux_amd64 -O zoraxycrowdsecbouncer
+wget https://github.com/Carlos-uy/zoraxy_crowdsec_bouncer/releases/download/v1.3.5/zoraxycrowdsecbouncer_linux_amd64 -O zoraxycrowdsecbouncer
 chmod +x zoraxycrowdsecbouncer
 ```
 
 Do the same for the `config.yaml` file:
 
 ```bash
-wget https://github.com/Carlos-uy/zoraxy_crowdsec_bouncer/releases/download/v1.3.4/config.yaml
+wget https://github.com/Carlos-uy/zoraxy_crowdsec_bouncer/releases/download/v1.3.5/config.yaml
 ```
 
 ### From Source
@@ -185,6 +186,20 @@ because it holds the API key). The release also ships a commented sample `config
 The web UI is available from the Zoraxy web interface in the "Plugins" section. It matches the theme of Zoraxy (dark or light) and checks periodically whether a new version is available, telling you when there is one.
 
 It shows the connection state and its diagnosis, the number of active decisions and when they were last refreshed, counters per host, the last 100 blocked requests (IP, host, scenario, origin), the most blocked IPs, a "Check an IP" box, the allowlist editor, the configuration form and a preview of the block page.
+
+### Summary cards
+
+![Summary cards](assets/cards.png)
+
+| Card | What it shows | Goes down? |
+| --- | --- | --- |
+| **Active decisions** | Bans currently active in CrowdSec, synchronised every few seconds (`stream_update_frequency`). | Yes, when a ban expires or is removed. |
+| **Blocked (active)** | Distinct IPs blocked by Zoraxy through this plugin in the last 24 hours whose ban is still active. | Yes, when you remove a ban or it expires. |
+| **Blocked count** | Total requests blocked since the counters started (kept in `stats.json`). | No: it is cumulative. |
+| **Processed** | Total requests checked. | No: it is cumulative. |
+| **Block rate** | Blocked count divided by processed. | Varies. |
+
+*Blocked (active)* only counts what passes through Zoraxy and this plugin: CrowdSec does not tell bouncers what other components (a firewall bouncer, Cloudflare…) block. It is calculated from the last 100 recent blocks, so on a very busy server an older ban may fall outside that window.
 
 ### Onboarding mode
 

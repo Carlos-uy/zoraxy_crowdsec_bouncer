@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.3.5 (fork Carlos-uy)
+
+* UI: new card **Blocked (active)**: the distinct IPs blocked in the last 24 hours (among the last 100 recent blocks) whose ban is still active in CrowdSec. It goes down when a ban is removed, unlike the cumulative counter. The old **Blocked** card is now called **Blocked count**.
+
 ## v1.3.4 (fork Carlos-uy)
 
 * UI: the two block page buttons no longer touch each other when they wrap onto two lines on a phone (they sit in a row with a gap).
