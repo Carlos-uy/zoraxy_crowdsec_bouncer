@@ -1,8 +1,8 @@
-> # ⚠️ This repository is no longer maintained
+> # 🌱 Where this fork led
 >
-> **Development moved to [Carlos-uy/crowdsec_plugins_zoraxy](https://github.com/Carlos-uy/crowdsec_plugins_zoraxy)**, the **Plus** edition of this bouncer: it makes better use of CrowdSec (live insights from its metrics, optional **AppSec / WAF** checks, a read-only Configuration card, interface in English and Spanish, and more). That repository is now the one maintained and the place to open issues. It installs alongside this plugin in Zoraxy.
+> **Thank you, [AnthonyMichaelTDM](https://github.com/AnthonyMichaelTDM)!** You built the first CrowdSec bouncer for Zoraxy and shared it with everyone. This repository is a fork of your project and is kept exactly as your original: <https://github.com/AnthonyMichaelTDM/zoraxy_crowdsec_bouncer>. 🙏
 >
-> **Thank you to the original creator, [AnthonyMichaelTDM](https://github.com/AnthonyMichaelTDM)!** This repository is a fork kept exactly as his original project, and the Plus edition grew from his work: he built the first CrowdSec bouncer for Zoraxy and shared it with everyone. Original repository: <https://github.com/AnthonyMichaelTDM/zoraxy_crowdsec_bouncer>. 🙏
+> From this fork a new, independent repository was born: **[Carlos-uy/crowdsec_plugins_zoraxy](https://github.com/Carlos-uy/crowdsec_plugins_zoraxy)**. It takes the same idea further and builds on more of what CrowdSec offers (live insights from its metrics, optional AppSec / WAF checks, a read-only Configuration card, an interface in English and Spanish, and more). It has its own plugin identity, so it can be installed next to this one in Zoraxy. Future work happens there; this repository stays here as a tribute to where it all started.
 >
 > Everything below this line is the original README, unchanged.
 
