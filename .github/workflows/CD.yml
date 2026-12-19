@@ -14,33 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify:
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@v4
-
-    - name: Set up Go
-      uses: actions/setup-go@v5
-      with:
-        go-version-file: 'go.mod'
-        check-latest: true # newest patch release of the Go version in go.mod, for the stdlib fixes
-
-    # A release must be tagged with the version compiled into the plugin, otherwise the
-    # Zoraxy store would offer a binary whose version differs from the tag.
-    - name: Check the tag matches the plugin version
-      if: startsWith(github.ref, 'refs/tags/')
-      run: |
-        version="$(grep -E 'VERSION_STRING += ' mod/info/info.go | sed -E 's/.*"(v[^"]+)".*/\1/')"
-        if [ "$version" != "${{ github.ref_name }}" ]; then
-          echo "tag ${{ github.ref_name }} does not match VERSION_STRING $version in mod/info/info.go" >&2
-          exit 1
-        fi
-
-    - name: Test
-      run: go test -race ./...
-
   build:
-    needs: verify
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -75,7 +49,6 @@ jobs:
       uses: actions/setup-go@v5
       with:
         go-version-file: 'go.mod'
-        check-latest: true # newest patch release of the Go version in go.mod, for the stdlib fixes
 
     - name: Install dependencies
       run: go mod download
@@ -158,7 +131,7 @@ jobs:
         tag_name: ${{ github.ref_name }}
         name: Release ${{ github.ref_name }}
         draft: false
-        prerelease: false
+        prerelease: true
         generate_release_notes: true
         body: ${{ steps.release_body.outputs.BODY }}
         files: ${{ steps.release_files.outputs.files }}

@@ -1,93 +1,59 @@
-# Zoraxy CrowdSec Bouncer
+> # ⚠️ This repository is no longer maintained
+>
+> **Development moved to [Carlos-uy/crowdsec_plugins_zoraxy](https://github.com/Carlos-uy/crowdsec_plugins_zoraxy)**, the **Plus** edition of this bouncer: it makes better use of CrowdSec (live insights from its metrics, optional **AppSec / WAF** checks, a read-only Configuration card, interface in English and Spanish, and more). That repository is now the one maintained and the place to open issues. It installs alongside this plugin in Zoraxy.
+>
+> **Thank you to the original creator, [AnthonyMichaelTDM](https://github.com/AnthonyMichaelTDM)!** This repository is a fork kept exactly as his original project, and the Plus edition grew from his work: he built the first CrowdSec bouncer for Zoraxy and shared it with everyone. Original repository: <https://github.com/AnthonyMichaelTDM/zoraxy_crowdsec_bouncer>. 🙏
+>
+> Everything below this line is the original README, unchanged.
 
-> **Thank you to the original creator, AnthonyMichaelTDM!** This plugin grew from your work: you built the first CrowdSec bouncer for Zoraxy and shared it with everyone. Original repository:
-> <https://github.com/AnthonyMichaelTDM/zoraxy_crowdsec_bouncer>
-> Without that foundation, none of the improvements below would exist. 🙏
+---
 
-CrowdSec integration for the [Zoraxy](https://zoraxy.aroz.org/) reverse proxy: every request is checked against the bans of your CrowdSec instance and blocked before it reaches your services.
+# zoraxy-crowdsec-bouncer
 
-![Zoraxy CrowdSec Bouncer in dark mode](assets/overview-dark.png)
+WIP crowdsec integration for the zoraxy reverse proxy
 
-## Highlights
+References:
 
-**Safer blocking**
+- [Zoraxy Plugin Documentation](https://zoraxy.aroz.org/plugins/html/)
+- [Crowdsec Documentation](https://docs.crowdsec.net/)
+- [go-cs-bouncer](https://github.com/crowdsecurity/go-cs-bouncer)
 
-- **Trusted client address.** The address checked against CrowdSec comes from Zoraxy (3.3.5+) or from the direct peer plus forwarding headers *only* when that peer is a trusted proxy. A visitor can no longer hide a banned address by sending `X-Forwarded-For` or `CF-Connecting-IP` themselves. IPv4 addresses written as IPv6 (`::ffff:a.b.c.d`) are matched too.
-- **Fail open, never down.** A problem inside the plugin never blocks traffic, and a bad configuration no longer takes the plugin down: the UI shows what to fix.
-- **Allowlist** of IPs, CIDR ranges and DDNS host names that are never blocked; private networks are exempt by default.
-- **Deny mode** (`block_mode: deny`, Zoraxy 3.3.6+): Zoraxy answers 403 itself, without a round trip to the plugin.
+See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
-**Everything in the UI**
+Since this needs to look at all incoming requests, it is implemented as a [Dynamic Capture Plugin](https://zoraxy.aroz.org/plugins/html/3.%20Basic%20Examples/4.%20Dynamic%20Capture%20Example.html).
 
-- Four summary cards: active decisions, **Blocked count**, processed requests and block rate (see [Summary cards](#summary-cards)).
-- Connection status with a **diagnosis** (unreachable, TLS problem, key refused, wrong URL) and CrowdSec answer time.
-- **Active decisions** broken down by origin (CAPI, cscli, lists…) and by scenario, and how many are single addresses, ranges or IPv6.
-- Recent blocks (IP, host, scenario, origin), top blocked IPs, per-host counters; all of it **persists across restarts**.
-- **Check an IP**: shows whether an address is banned, allowlisted or private, and why.
-- Full configuration editor applied **without restarting** the plugin; the API key can live in an environment variable instead of the file.
-- **Custom block page** with `{{IP}}`, `{{HOST}}`, `{{SCENARIO}}`, `{{TIME}}` and a live preview.
-- Modern, theme-aware design (light and dark) that adapts to phones: tables slide sideways instead of squeezing the text.
-
-**CrowdSec options**
-
-- Filter by `origins`, TLS towards the Local API, configurable refresh interval.
-
-See [CHANGELOG.md](CHANGELOG.md) for the details of every release.
-
-## How it works
-
-Since the plugin has to look at all incoming requests, it is a [Dynamic Capture plugin](https://zoraxy.aroz.org/plugins/html/3.%20Basic%20Examples/4.%20Dynamic%20Capture%20Example.html): Zoraxy asks it about each request (`/d_sniff`) and, when the answer is "block", sends the request to the plugin's capture handler (`/d_capture`), which returns the block page.
-
-The bouncer uses CrowdSec's decision stream mode. It keeps the active IP and CIDR bans in memory, requests an initial snapshot at startup and then periodically retrieves only the changes, so there is no Local API lookup per request.
-
-## Screenshots
-
-| Active decisions | Recent blocks |
-| --- | --- |
-| ![Active decisions](assets/panel-decisions.png) | ![Recent blocks](assets/panel-recent.png) |
-
-| Configuration | Allowlist |
-| --- | --- |
-| ![Configuration](assets/panel-config.png) | ![Allowlist](assets/panel-allowlist.png) |
-
-| Check an IP | Block page |
-| --- | --- |
-| ![Check an IP](assets/panel-check.png) | ![Block page](assets/panel-blockpage.png) |
-
-| Light mode | On a phone |
-| --- | --- |
-| ![Light mode](assets/overview-light.png) | ![Phone layout](assets/mobile-dark.png) |
+The bouncer uses CrowdSec's decision stream mode. It keeps active IP and CIDR ban decisions in memory, requests an initial snapshot at startup, and then periodically retrieves only decision deltas from CrowdSec. This avoids a Local API lookup for every proxied request.
 
 ## Installation
 
 > [!warning]
-> These instructions assume Zoraxy running more or less bare metal (for example in an LXC). They are known to be inaccurate when Zoraxy runs in a Docker container, see
-> <https://github.com/tobychui/zoraxy/discussions/338#discussioncomment-14613481>.
-> The gist is that you need to:
+> These instructions are assuming you have a similar setup to me, that is, are running zoraxy more-or-less bare metal (I'm using an LXC, but the idea is the same).
+>
+> They are known to be inaccurate if you run Zoraxy in a docker container, see the following
+>
+> - <https://github.com/tobychui/zoraxy/discussions/338#discussioncomment-14613481>
+>
+> The gist seems to be that you need to:
 >
 > - put your plugins in a directory that you mount to `/opt/zoraxy/plugin/` instead of `/opt/zoraxy/plugins/`
-> - run CrowdSec in another container on the **same virtual network** as Zoraxy (so they can talk to each other), and mount your Zoraxy logs into that container so CrowdSec can monitor traffic
+> - run crowdsec in another container on the **same virtual network** as Zoraxy (so they can talk to eachother), and make sure you mount your zoraxy logs to this container so crowdsec can monitor traffic
 
-General instructions for plugins: <https://zoraxy.aroz.org/plugins/html/1.%20Introduction/3.%20Installing%20Plugin.html>
+<https://zoraxy.aroz.org/plugins/html/1.%20Introduction/3.%20Installing%20Plugin.html>
 
-### From the plugin store (recommended)
+### From the Official Plugin Store
 
-In Zoraxy: *Plugins → App Store → Settings → Add Source* and use
-
-```text
-https://raw.githubusercontent.com/Carlos-uy/zoraxy_crowdsec_bouncer/refs/heads/main/index.json
-```
-
-then *Resync*, install the plugin and open it from the Plugins section.
+Install the plugin from the Zoraxy plugin store, then open it from the Plugins section in the Zoraxy UI.
 
 On first start, the plugin creates a `config.yaml` file if one does not already exist. If `api_key` is still unset, the plugin starts in onboarding mode so the UI remains available while blocking stays disabled.
 
-![Onboarding state in the plugin UI](assets/onboarding.png)
+![Onboarding state in the Zoraxy Crowdsec Bouncer plugin UI](assets/WebUI-Onboarding.png)
 
-To finish onboarding, open the plugin UI, fill in the CrowdSec LAPI URL and the API key in the **Configuration** section and press *Save and apply*. No restart is needed (editing `config.yaml` and restarting the plugin works too).
+To finish onboarding:
 
-> Zoraxy only updates a plugin installed from a store when the binary is named exactly like the plugin's folder
-> (`zoraxycrowdsecbouncer`). If you installed it by hand under another name, rename it before using *Update*.
+1. Open the generated `config.yaml` for the plugin.
+2. Set `api_key` to a valid CrowdSec bouncer key.
+3. Confirm `agent_url` points to your CrowdSec Local API.
+4. Restart the plugin from Zoraxy.
 
 ### From GitHub Releases
 
@@ -97,19 +63,19 @@ Create a directory for the plugin if it doesn't exist:
 mkdir -p /opt/zoraxy/plugins/zoraxycrowdsecbouncer
 ```
 
-Then, copy the link to the latest binary from the [releases page](https://github.com/Carlos-uy/zoraxy_crowdsec_bouncer/releases) and use `wget` to download it to the `zoraxycrowdsecbouncer` directory:
+Then, copy the link to the latest binary from the [releases page](https://github.com/AnthonyMichaelTDM/zoraxy_crowdsec_bouncer/releases) and use `wget` to download it to the `zoraxycrowdsecbouncer` directory:
 
 ```bash
 cd /opt/zoraxy/plugins/zoraxycrowdsecbouncer
 # wget <LINK_TO_LATEST_BINARY>
-wget https://github.com/Carlos-uy/zoraxy_crowdsec_bouncer/releases/download/v1.3.6/zoraxycrowdsecbouncer_linux_amd64 -O zoraxycrowdsecbouncer
+wget https://github.com/AnthonyMichaelTDM/zoraxy_crowdsec_bouncer/releases/download/v1.2.4/zoraxycrowdsecbouncer_linux_amd64 -O zoraxycrowdsecbouncer
 chmod +x zoraxycrowdsecbouncer
 ```
 
 Do the same for the `config.yaml` file:
 
 ```bash
-wget https://github.com/Carlos-uy/zoraxy_crowdsec_bouncer/releases/download/v1.3.6/config.yaml
+wget https://github.com/AnthonyMichaelTDM/zoraxy_crowdsec_bouncer/releases/download/v1.2.4/config.yaml
 ```
 
 ### From Source
@@ -118,7 +84,7 @@ Clone the repository inside the Zoraxy plugins directory, then build the plugin:
 
 ```bash
 cd /opt/zoraxy/plugins
-git clone https://github.com/Carlos-uy/zoraxy_crowdsec_bouncer.git zoraxycrowdsecbouncer
+git clone https://github.com/AnthonyMichaelTDM/zoraxy_crowdsec_bouncer.git zoraxycrowdsecbouncer
 
 cd zoraxycrowdsecbouncer
 go build
@@ -151,67 +117,51 @@ You'll also need to do some setup with crowdsec, see <https://github.com/tobychu
 
 ## Configuration
 
-Everything below can be edited in the plugin UI. The settings live in `config.yaml` next to the plugin (created with mode `0600`
-because it holds the API key). The release also ships a commented sample `config.yaml`.
+TODO: implement a way to configure the bouncer via the web UI.
 
-| Key | Default | Meaning |
-| --- | --- | --- |
-| `api_key` | – | CrowdSec bouncer key (`sudo cscli bouncers add zoraxy-crowdsec-bouncer`). The environment variable `CROWDSEC_BOUNCER_API_KEY`, when set in Zoraxy's environment, takes precedence and keeps the key out of the file. |
-| `agent_url` | `http://127.0.0.1:8080` | CrowdSec Local API. |
-| `stream_update_frequency` | `10s` | How often decision changes are pulled. |
-| `log_level` | `warning` | `trace`, `debug`, `info`, `warning`, `error`. |
-| `is_proxied_behind_cloudflare` | `true` | Believe `CF-Connecting-IP` when the connection comes from Cloudflare's ranges. |
-| `ip_source` | `auto` | `auto`: the address Zoraxy resolved, else the direct peer plus headers of trusted proxies. `zoraxy`: only Zoraxy's address. `headers`: ignore Zoraxy's address. |
-| `trusted_proxies` | `[]` | IPs/CIDRs of other proxies in front of Zoraxy whose `X-Forwarded-For` / `X-Real-IP` is believed. Ranges broader than /8 (IPv4) or /16 (IPv6) are rejected. |
-| `allow_private_ips` | `true` | Never block private, loopback, link-local and CGNAT addresses. |
-| `block_mode` | `capture` | `capture`: the plugin answers with the block page. `deny`: Zoraxy answers 403 itself (needs Zoraxy 3.3.6+; on older versions the plugin falls back to `capture` and says so in the UI). |
-| `block_page_file` | – | `.html` file in the plugin folder. Empty: `block.html` if it exists, else the built-in page. |
-| `origins` | `[]` | Only enforce decisions from these origins (e.g. `crowdsec`, `cscli`, `CAPI`). Empty: all. |
-| `lapi_ca_cert_path`, `lapi_cert_path`, `lapi_key_path`, `lapi_insecure_skip_verify` | – | TLS towards the Local API (files are read by the plugin; edit them in `config.yaml`). |
+in the same directory as the plugin, there should be a `config.yaml` file with some default configuration. Fill in the values as needed.
 
-### Which address is checked
+```yaml
+api_key: YOUR_API_KEY
+agent_url: http://127.0.0.1:8080 # for example
+stream_update_frequency: 10s # How often to retrieve decision deltas from CrowdSec
+log_level: warning # Log level for the bouncer, options: trace, debug, info, warning, error
+is_proxied_behind_cloudflare: true # Set to true if your zoraxy instance is proxied behind Cloudflare
+```
 
-- **Zoraxy only (direct exposure):** the TCP peer. Forwarding headers sent by visitors are ignored.
-- **Behind Cloudflare:** keep `is_proxied_behind_cloudflare: true`. `CF-Connecting-IP` is honoured only when the connection really
-  comes from Cloudflare's published ranges.
-- **Behind another proxy (nginx, a load balancer…):** list its address in `trusted_proxies` (or configure Zoraxy's own trusted-proxy
-  setting, 3.3.5+), and make sure it overwrites `X-Forwarded-For` instead of passing the visitor's value through.
+You can get the API key by running the following command:
 
-### Files the plugin creates next to its binary
-
-`config.yaml`, `stats.json` (counters, last 100 blocks, top IPs), `allowlist.json`, and your optional `block.html`.
-
-### Example block page
-
-[`examples/block.html`](examples/block.html) is a ready-to-use custom page: an interactive particle background that reacts to mouse and touch, a small padlock that gets locked with a key, a message explaining that the block lasts as long as the security system decides (and can be permanent), and the details of the request (`{{IP}}`, `{{HOST}}`, `{{SCENARIO}}`, `{{TIME}}`). It is a single self-contained file (about 77 KB, no external requests), so it also works for visitors who are blocked.
-
-![Example block page](assets/blockpage-example.png)
-
-To use it, copy it next to the plugin binary as `block.html` (or point `block_page_file` to it). The embedded logo is the same icon this repository already ships as `icon.png`; swap the `<img>` for your own logo if you prefer.
-
-> CrowdSec and its logo belong to CrowdSec. This project is an independent community plugin and is not affiliated with or endorsed by CrowdSec.
+```bash
+sudo cscli bouncers add zoraxy-crowdsec-bouncer
+```
 
 ## Web UI
 
-The web UI is available from the Zoraxy web interface in the "Plugins" section. It matches the theme of Zoraxy (dark or light) and checks periodically whether a new version is available, telling you when there is one.
+The web UI is available from the Zoraxy web interface in the "Plugins" section.
 
-It shows the connection state and its diagnosis, the number of active decisions and when they were last refreshed, counters per host, the last 100 blocked requests (IP, host, scenario, origin), the most blocked IPs, a "Check an IP" box, the allowlist editor, the configuration form and a preview of the block page.
+In it, you can view some basic information about the bouncer, such as the number of requests processed and dropped by the bouncer for each hostname.
 
-### Summary cards
+### Onboarding Mode
 
-![Summary cards](assets/cards.png)
+If `api_key` is not set yet, the plugin starts in onboarding mode. In this state,
+the UI remains available, but blocking stays disabled until the configuration is
+completed and the plugin is restarted.
 
-| Card | What it shows | Goes down? |
-| --- | --- | --- |
-| **Active decisions** | Bans currently active in CrowdSec, synchronised every few seconds (`stream_update_frequency`). | Yes, when a ban expires or is removed. |
-| **Blocked count** | Total requests blocked since the counters started (kept in `stats.json`). | No: it is cumulative. |
-| **Processed** | Total requests checked. | No: it is cumulative. |
-| **Block rate** | Blocked count divided by processed. | Varies. |
+![Onboarding warning shown in the Crowdsec Bouncer plugin UI](assets/WebUI-Onboarding.png)
 
+Additionally, the web UI will periodically check for updates and will tell you when an update is available.
 
-### Onboarding mode
+![Update available banner in the Crowdsec Bouncer plugin UI](assets/WebUI-Update-Available.png)
 
-If `api_key` is not set yet, the plugin starts in onboarding mode: the UI stays available, but blocking is disabled until the API key is saved in the Configuration section.
+The web UI will match the theme of the Zoraxy web interface, if you have it in dark mode, the web UI will also be in dark mode.
+
+### Dark Mode
+
+![Crowdsec Bouncer plugin UI in dark mode](assets/WebUI-Dark.png)
+
+### Light Mode
+
+![Crowdsec Bouncer plugin UI in light mode](assets/WebUI-Light.png)
 
 ## Local E2E Testing with Docker Compose
 

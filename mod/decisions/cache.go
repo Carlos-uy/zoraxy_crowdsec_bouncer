@@ -4,11 +4,8 @@ package decisions
 
 import (
 	"net/netip"
-	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
-	"time"
 
 	"github.com/crowdsecurity/crowdsec/pkg/models"
 	"github.com/gaissmai/bart"
@@ -35,10 +32,6 @@ type Cache struct {
 	// can be removed from the prefix it was originally indexed under.
 	decisions map[int64]*models.Decision
 	trie      bart.Table[entry]
-
-	// updatedAt is the time of the last stream response, even an empty one: it shows that the
-	// connection to CrowdSec is alive.
-	updatedAt atomic.Int64 // unix nanoseconds, 0 = never
 }
 
 func NewCache() *Cache {
@@ -148,11 +141,7 @@ func (c *Cache) index(decision *models.Decision) {
 
 // Apply updates the cache with one response from /v1/decisions/stream.
 func (c *Cache) Apply(update *models.DecisionsStreamResponse) {
-	if update == nil {
-		return
-	}
-	c.updatedAt.Store(time.Now().UnixNano())
-	if len(update.New) == 0 && len(update.Deleted) == 0 {
+	if update == nil || (len(update.New) == 0 && len(update.Deleted) == 0) {
 		return
 	}
 
@@ -181,36 +170,10 @@ func (c *Cache) Apply(update *models.DecisionsStreamResponse) {
 	}
 }
 
-// Len returns the number of ban decisions in the cache.
-func (c *Cache) Len() int {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	return len(c.decisions)
-}
-
-// LastUpdate returns when the last stream response was applied (zero if none yet).
-func (c *Cache) LastUpdate() time.Time {
-	if n := c.updatedAt.Load(); n != 0 {
-		return time.Unix(0, n)
-	}
-	return time.Time{}
-}
-
 // GetBan returns the most specific matching IP or CIDR ban decision, if any.
 func (c *Cache) GetBan(rawIP string) *models.Decision {
 	ip, err := netip.ParseAddr(rawIP)
 	if err != nil {
-		return nil
-	}
-	return c.GetBanAddr(ip)
-}
-
-// GetBanAddr is GetBan for an already parsed address.
-func (c *Cache) GetBanAddr(ip netip.Addr) *models.Decision {
-	// The trie keeps IPv4 and IPv6 apart, so ::ffff:203.0.113.5 would never match a ban on
-	// 203.0.113.5 unless it is first turned into its IPv4 form.
-	ip = ip.Unmap()
-	if !ip.IsValid() {
 		return nil
 	}
 
@@ -252,82 +215,4 @@ func decisionMatchSpecificity(decision *models.Decision, ip netip.Addr) (int, bo
 	default:
 		return 0, false
 	}
-}
-
-// Count is one row of a breakdown.
-type Count struct {
-	Name  string `json:"name"`
-	Count int    `json:"count"`
-}
-
-// Breakdown summarises the active ban decisions.
-type Breakdown struct {
-	Total     int     `json:"total"`
-	IPs       int     `json:"ips"`    // single addresses
-	Ranges    int     `json:"ranges"` // CIDR ranges
-	IPv6      int     `json:"ipv6"`
-	Origins   []Count `json:"origins"`
-	Scenarios []Count `json:"scenarios"` // most frequent first, at most MaxScenarios
-	// OtherScenarios counts decisions whose scenario is not in Scenarios.
-	OtherScenarios int `json:"otherScenarios"`
-}
-
-// MaxScenarios caps the scenario rows returned by Breakdown.
-const MaxScenarios = 12
-
-// Breakdown counts the cached ban decisions by origin and scenario.
-func (c *Cache) Breakdown() Breakdown {
-	origins := map[string]int{}
-	scenarios := map[string]int{}
-	var b Breakdown
-
-	c.mu.RLock()
-	for _, d := range c.decisions {
-		b.Total++
-		if prefix, ok := prefixFromDecision(d); ok {
-			if prefix.Addr().Is6() && !prefix.Addr().Is4In6() {
-				b.IPv6++
-			}
-			if prefix.IsSingleIP() {
-				b.IPs++
-			} else {
-				b.Ranges++
-			}
-		}
-		origins[label(d.Origin)]++
-		scenarios[label(d.Scenario)]++
-	}
-	c.mu.RUnlock()
-
-	b.Origins = sorted(origins)
-	all := sorted(scenarios)
-	if len(all) > MaxScenarios {
-		for _, o := range all[MaxScenarios:] {
-			b.OtherScenarios += o.Count
-		}
-		all = all[:MaxScenarios]
-	}
-	b.Scenarios = all
-	return b
-}
-
-func label(s *string) string {
-	if s == nil || strings.TrimSpace(*s) == "" {
-		return "unknown"
-	}
-	return *s
-}
-
-func sorted(m map[string]int) []Count {
-	out := make([]Count, 0, len(m))
-	for k, v := range m {
-		out = append(out, Count{Name: k, Count: v})
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Count != out[j].Count {
-			return out[i].Count > out[j].Count
-		}
-		return out[i].Name < out[j].Name
-	})
-	return out
 }

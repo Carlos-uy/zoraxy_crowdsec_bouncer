@@ -1,110 +1,37 @@
 package dynamiccapture
 
 import (
-	"net/http"
-	"strings"
-
-	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/bouncer"
-	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/clientip"
 	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/config"
-	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/stats"
+	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/decisions"
+	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/metrics"
+	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/utils"
 	plugin "github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/zoraxy_plugin"
-	"github.com/crowdsecurity/crowdsec/pkg/models"
 	"github.com/sirupsen/logrus"
 )
 
-// Handler holds what the sniff and capture handlers need.
-type Handler struct {
-	Logger  *logrus.Logger
-	Manager *bouncer.Manager
-	Pending *Pending
-}
-
-// NewHandler creates the handlers for a Manager.
-func NewHandler(logger *logrus.Logger, m *bouncer.Manager) *Handler {
-	return &Handler{Logger: logger, Manager: m, Pending: NewPending()}
-}
-
-func deref(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return *s
-}
-
-// Sniff is what decides whether to accept or skip a request. It is called for each request.
+// The Sniff handler is what decides whether to accept or skip a request
+// It is called for each request
 //
-// A request is accepted (and then blocked by the capture handler, or denied right here when the
-// block mode is "deny") only if its client address has a CrowdSec ban and is not exempt.
-// Everything else is skipped so that the next plugin or Zoraxy itself handles it. A problem
-// inside the plugin never blocks traffic: the request is skipped and the problem is logged.
-func (h *Handler) Sniff(dsfr *plugin.DynamicSniffForwardRequest) (result plugin.SniffResult) {
-	m := h.Manager
-	host := m.Stats.Host(dsfr.Hostname)
-	defer func() {
-		m.Metrics.MarkRequestProcessed(host)
-		m.Stats.Processed(host)
-	}()
-	defer func() {
-		if r := recover(); r != nil {
-			h.Logger.Errorf("unexpected error while checking a request, letting it through: %v", r)
-			result = plugin.SniffResultSkip
-		}
-	}()
+// TODO: if/when we support captchas, we should maybe add a header to the request, or something
+func SniffHandler(logger *logrus.Logger, metricsHandler *metrics.MetricsHandler, config *config.PluginConfig, dsfr *plugin.DynamicSniffForwardRequest, decisions *decisions.Cache) plugin.SniffResult {
+	defer metricsHandler.MarkRequestProcessed(dsfr.Hostname)
 
-	addr, source, err := m.Resolver().Resolve(clientip.Request{
-		ClientIP: dsfr.ClientIP, RemoteAddr: dsfr.RemoteAddr, Header: dsfr.Header,
-	})
+	// Look up the request IP in the local decision cache.
+	ip, err := utils.GetRealIP(logger, dsfr, config.IsProxiedBehindCloudflare)
 	if err != nil {
-		h.Logger.Warnf("could not find the client address (%v) for request %s", err, dsfr.RequestURI)
+		logger.Warnf("GetRealIP Got an error: %v for request: %s", err, dsfr.GetRequest().RequestURI)
 		return plugin.SniffResultSkip // Skip the request if there is an error
 	}
 
-	decision := m.Cache().GetBanAddr(addr)
+	decision := decisions.GetBan(ip)
 	if decision == nil {
-		h.Logger.Debugf("No decision found for IP: %s (%s)", addr, source)
+		logger.Debugf("No decision found for IP: %s", ip)
 		return plugin.SniffResultSkip // Skip the request if there is no decision
 	}
-	if why := m.Exempt(addr); why != "" {
-		h.Logger.Debugf("IP %s has a decision but is exempt (%s)", addr, why)
-		return plugin.SniffResultSkip
-	}
 
-	h.Logger.Debugf("Decision found for IP: %s (%s)", addr, source)
-	h.record(host, addr.String(), decision)
-
-	if m.EffectiveBlockMode() == config.BlockModeDeny {
-		return dsfr.Deny(http.StatusForbidden, denyReason(deref(decision.Scenario)))
-	}
-	h.Pending.Put(dsfr.GetRequestUUID(), BlockInfo{IP: addr.String(), Scenario: deref(decision.Scenario)})
+	// This bouncer currently remediates ban decisions by handing the request
+	// to the capture handler, which returns a forbidden response.
+	logger.Debugf("Decision found for IP: %s", ip)
+	metricsHandler.MarkRequestDropped(dsfr.Hostname, decision)
 	return plugin.SniffResultAccept // Accept the request to be handled by the Capture handler
-}
-
-func (h *Handler) record(host, ip string, d *models.Decision) {
-	h.Manager.Stats.Blocked(stats.Block{
-		IP: ip, Host: host, Scenario: deref(d.Scenario), Origin: deref(d.Origin), Decision: deref(d.Value),
-	})
-	h.Manager.Metrics.MarkRequestDropped(host, d)
-}
-
-// denyReason builds the short reason Zoraxy shows in its log: "crowdsec-<scenario>" limited to
-// letters, digits, '.', '_' and '-'.
-func denyReason(scenario string) string {
-	var b strings.Builder
-	b.WriteString("crowdsec")
-	if scenario != "" {
-		b.WriteByte('-')
-		for _, r := range scenario {
-			switch {
-			case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '_', r == '-':
-				b.WriteRune(r)
-			default:
-				b.WriteByte('-')
-			}
-		}
-	}
-	if s := b.String(); len(s) > 64 {
-		return s[:64]
-	}
-	return b.String()
 }

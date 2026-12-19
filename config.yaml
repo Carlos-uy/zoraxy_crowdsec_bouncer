@@ -1,48 +1,9 @@
 # Crowdsec Bouncer Configuration
-
-# CrowdSec bouncer key: sudo cscli bouncers add zoraxy-crowdsec-bouncer
-# Alternatively set the CROWDSEC_BOUNCER_API_KEY environment variable (it takes precedence).
 api_key: <CROWDSEC_BOUNCER_API_KEY>
-
-# Address of the CrowdSec Local API.
 agent_url: http://127.0.0.1:8080
-
 # How frequently to request decision deltas from CrowdSec's stream endpoint.
 stream_update_frequency: 10s
-
 # Log level for the bouncer, options: trace, debug, info, warning, error
 log_level: warning
-
 # Set to true if zoraxy is proxied behind Cloudflare
 is_proxied_behind_cloudflare: true
-
-# Where the client address comes from:
-#   auto   - the address Zoraxy resolved (3.3.5+), else the direct peer plus headers of trusted proxies
-#   zoraxy - only the address Zoraxy resolved
-#   headers - the direct peer plus headers of trusted proxies
-ip_source: auto
-
-# IPs or CIDRs of other proxies in front of Zoraxy whose X-Forwarded-For / X-Real-IP is believed.
-# Cloudflare is added automatically by is_proxied_behind_cloudflare.
-trusted_proxies: []
-
-# Never block private, loopback, link-local and CGNAT addresses (protects you from locking yourself out).
-allow_private_ips: true
-
-# capture: the plugin answers blocked visitors with the block page.
-# deny: Zoraxy answers 403 itself, saving a hop (needs Zoraxy 3.3.6 or newer; no block page).
-block_mode: capture
-
-# HTML file shown to blocked visitors (placeholders {{IP}} {{HOST}} {{TIME}} {{SCENARIO}}).
-# Empty: use block.html in the plugin folder if it exists, else the built-in page.
-block_page_file: ""
-
-# Only enforce decisions from these origins (e.g. crowdsec, cscli, CAPI). Empty: all of them.
-origins: []
-
-# TLS towards the CrowdSec Local API (optional).
-lapi_ca_cert_path: ""
-lapi_cert_path: ""
-lapi_key_path: ""
-lapi_insecure_skip_verify: false
-

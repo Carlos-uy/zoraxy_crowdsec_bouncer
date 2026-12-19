@@ -16,9 +16,7 @@ services:
       - ./build/crowdsec/data/:/var/lib/crowdsec/data/
 
   zoraxy:
-    # Override with ZORAXY_VERSION (e.g. v3.3.6). The plugin needs 3.3.5+ for the real client IP
-    # and 3.3.6+ for block_mode: deny.
-    image: zoraxydocker/zoraxy:${ZORAXY_VERSION:-latest}
+    image: zoraxydocker/zoraxy:v3.2.9
     container_name: crowdsec-bouncer-zoraxy
     restart: unless-stopped
     depends_on:

@@ -24,10 +24,9 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v4
         with:
           go-version-file: 'go.mod'
-          check-latest: true # newest patch release of the Go version in go.mod, for the stdlib fixes
 
       - name: Install dependencies
         run: go mod download
@@ -36,21 +35,13 @@ jobs:
         run: go build -v ./...
 
       - name: Run tests
-        run: go test -race -count=1 ./...
+        run: go test ./... -v
 
       - name: Lint code
         run: go vet ./...
 
       - name: install staticcheck
-        run: go install honnef.co/go/tools/cmd/staticcheck@2025.1.1
+        run: go install honnef.co/go/tools/cmd/staticcheck@latest
 
       - name: Run staticcheck
         run: staticcheck ./...
-
-      # Informational: findings in the Go standard library depend on the toolchain patch level
-      # of the runner and change often, so they must not turn every unrelated push red.
-      - name: Check dependencies for known vulnerabilities
-        continue-on-error: true
-        run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
-          govulncheck ./...

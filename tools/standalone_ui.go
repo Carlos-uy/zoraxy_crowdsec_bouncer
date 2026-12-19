@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/bouncer"
 	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/config"
 	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/utils"
 	"github.com/AnthonyMichaelTDM/zoraxycrowdsecbouncer/mod/web"
@@ -36,13 +35,11 @@ func main() {
 
 	g, ctx := errgroup.WithContext(context.Background())
 
-	// Initialize the web UI with a manager that is not connected to any CrowdSec.
-	manager, err := bouncer.New(bouncer.Options{Logger: logger, Config: config, DataDir: os.TempDir()})
-	if err != nil {
-		logrus.Fatalf("Failed to create manager: %v", err)
-	}
-	manager.Start(ctx)
-	web.InitWebServer(logger, g, ctx, PORT, manager)
+	// Initialize the web UI
+	web.InitWebServer(logger, g, ctx, PORT, web.ConfigStatusResponse{
+		Onboarding:      false,
+		BlockingEnabled: true,
+	})
 
 	// Handle signals
 	utils.StartSignalHandler(logrus.StandardLogger(), g, ctx)
